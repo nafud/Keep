@@ -1,7 +1,5 @@
 # About
 
-Keep exists to find volume keys. Two further functions support that purpose. It can take a memory image of the running system, and it can search an existing memory dump for the keys and prove them against a disk image.
-
 Keep is not a general artefact collector. It is designed to run beside one, such as UAC, and depends on none. It is open-source work for the DFIR community, intended for the lawful examination of systems that the examiner is authorised to examine.
 
 ## The need { #need }

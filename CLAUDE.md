@@ -1869,8 +1869,9 @@ from each the disk byte for byte and prove both keys.
     next one says how it follows. This is said of the prose. Code, the screens of a run,
     the names of options and of systems, and the titles of the works in the references
     stay as they are, and a hyphen inside a word or a name is no dash. The installation
-    page and the About page open without a paragraph that says what Keep is: the home
-    page and the section on the need say it.
+    page and the About page open without a paragraph that says what Keep is or what its
+    functions are: the home page, the section on the need and the section on what it
+    does say it. The About page opens with what Keep is not, a general artefact collector.
   - The icon of the pages is the one of the site of Kiln, the same file, as
     `docs/assets/images/keep-logo-favicon.png`.
   - The word Keep of the README, `docs/assets/images/keep-logo-readme.svg`, is the three
