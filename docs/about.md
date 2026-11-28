@@ -1,7 +1,5 @@
 # About
 
-Keep is not a general artefact collector. It is designed to run beside one, such as UAC, and depends on none. It is open-source work for the DFIR community, intended for the lawful examination of systems that the examiner is authorised to examine.
-
 ## The need { #need }
 
 Full disk encryption keeps an examiner away from the data of a machine that is switched off. Casey, Fellows, Geiger and Stellatos wrote in 2011 that shutting a computer down is no longer acceptable practice when its storage is encrypted, because all of its data may become inaccessible. They also wrote that investigators need capabilities on scene to detect and preserve encryption before the plug is pulled.<sup><a href="#ref-1">[1]</a></sup> RFC 3227 gives the same order for evidence in general. Collection proceeds from the volatile to the less volatile, and the system is not shut down until the collection is complete.<sup><a href="#ref-2">[2]</a></sup>
