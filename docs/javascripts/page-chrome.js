@@ -2,9 +2,9 @@
    bottom border) and the header nav's active-item sync. Scrolling and
    page switching are keyboard-driven — see key-nav.js.
 
-   The statusline is always present: left the page path relative to
-   the site root (on the homepage the version of the program in its
-   place), right the position token — All
+   The statusline is always present: left the version of the program
+   and the page path relative to the site root (on the homepage the
+   version alone), right the position token — All
    when the page fits, Top at the start, otherwise the percentage
    through 100% at the bottom. The document scrollbar is hidden
    (extra.css), so this is the position indicator. The path's parent
@@ -61,19 +61,21 @@
     return link;
   }
 
-  /* What the homepage shows in place of its path: the version of the
-     program, v2.0, which overrides/main.html names in a meta element
-     from mkdocs.yml. Without that element it is Kiln's plain ~. */
-  function homeLabel() {
+  /* The version of the program, v2.0, which overrides/main.html names
+     in a meta element from mkdocs.yml on every page. Empty without
+     that element, and the frame is then Kiln's: the path alone, and
+     the homepage a plain ~. */
+  function versionLabel() {
     const meta = document.querySelector('meta[name="keep-version"]');
-    return meta && meta.content ? "v" + meta.content : "~";
+    return meta && meta.content ? "v" + meta.content : "";
   }
 
-  /* Left-hand segment: the page path below the site root, ~-prefixed
-     like a shell prompt; the homepage has the version of the program
-     there. Every parent segment is a crumb link — ~ itself included,
-     the site root — while the last segment is the current location
-     and stays plain text, as does the label of the homepage. */
+  /* Left-hand segment: the version of the program, then the page path
+     below the site root, ~-prefixed like a shell prompt. The homepage
+     has the version alone. Every parent segment of the path is a
+     crumb link — ~ itself included, the site root — while the last
+     segment is the current location and stays plain text, as does
+     the version. */
   function updatePath() {
     const path = document.querySelector(".keep-status__path");
     if (!path) return;
@@ -85,9 +87,14 @@
 
     const parts = rel ? rel.split("/") : [];
     const frag = document.createDocumentFragment();
-    frag.appendChild(
-      parts.length ? crumb("~", base) : document.createTextNode(homeLabel())
-    );
+    const version = versionLabel();
+    if (!parts.length) {
+      frag.appendChild(document.createTextNode(version || "~"));
+      path.replaceChildren(frag);
+      return;
+    }
+    if (version) frag.appendChild(document.createTextNode(version + " "));
+    frag.appendChild(crumb("~", base));
     parts.forEach(function (part, i) {
       frag.appendChild(document.createTextNode("/"));
       frag.appendChild(

@@ -1811,7 +1811,7 @@ from each the disk byte for byte and prove both keys.
   only.
 - The pages describe `keep` in the version of `KEEP_VERSION`, which
   `pages-check.sh` compares with what the built pages name and `selftest.sh` with their
-  sources: the screen on the installation page, the version on the frame of the home page,
+  sources: the screen on the installation page, the version on the frame of every page,
   and the address of the file that the home page offers, which is that of the release
   `v` and that version. The checks compare texts and fetch nothing: for a version that has
   no release, as one with a suffix, the address they ask for leads nowhere, and the home
@@ -1829,10 +1829,11 @@ from each the disk byte for byte and prove both keys.
   - Added to Kiln's stylesheet, in one block before its rules for narrow screens: the tones
     of a sample of the screen of `keep` (three colours that every theme sets), the sentence
     of the home page and its button to the released file, and the size of a citation.
-  - Where Kiln's frame shows the path `~` on the home page, the frame of Keep shows the
-    version of the program, as `v2.0`. It is `extra.keep_version` of `mkdocs.yml`, which
-    `overrides/main.html` hands to the page in a `meta` element and `page-chrome.js` shows.
-    The other pages have Kiln's path, `~/usage`, with `~` as the link to the home page.
+  - The frame of Keep shows the version of the program, as `v2.0`, on every page: on the
+    home page in place of the path `~` that Kiln's frame shows there, and on the other pages
+    before Kiln's path, as `v2.0 ~/usage`, with `~` as the link to the home page. It is
+    `extra.keep_version` of `mkdocs.yml`, which `overrides/main.html` hands to every page in
+    a `meta` element and `page-chrome.js` shows.
   - The themes are Kiln's five in its order: `terminal`, which a reader gets first, `system
     light`, `system dark`, `phosphor` and `nord`. The key `t` goes to the next.
   - The keys are Kiln's: `j` and `k` a step, `gg` and `G` the start and the end, `h` and `l`
