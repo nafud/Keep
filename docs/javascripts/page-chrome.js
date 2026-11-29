@@ -3,12 +3,12 @@
    page switching are keyboard-driven — see key-nav.js.
 
    The statusline is always present: left the version of the program
-   and the page path relative to the site root (on the homepage the
-   version alone), right the position token — All
+   on every page, right the position token — All
    when the page fits, Top at the start, otherwise the percentage
    through 100% at the bottom. The document scrollbar is hidden
-   (extra.css), so this is the position indicator. The path's parent
-   segments are links to their directories' landing pages. */
+   (extra.css), so this is the position indicator. Without the version
+   the left is Kiln's page path, whose parent segments are links to
+   their directories' landing pages. */
 
 (function () {
   "use strict";
@@ -63,22 +63,26 @@
 
   /* The version of the program, v2.0, which overrides/main.html names
      in a meta element from mkdocs.yml on every page. Empty without
-     that element, and the frame is then Kiln's: the path alone, and
-     the homepage a plain ~. */
+     that element, and the frame is then Kiln's path. */
   function versionLabel() {
     const meta = document.querySelector('meta[name="keep-version"]');
     return meta && meta.content ? "v" + meta.content : "";
   }
 
-  /* Left-hand segment: the version of the program, then the page path
-     below the site root, ~-prefixed like a shell prompt. The homepage
-     has the version alone. Every parent segment of the path is a
-     crumb link — ~ itself included, the site root — while the last
-     segment is the current location and stays plain text, as does
-     the version. */
+  /* Left-hand segment: the version of the program alone, the same on
+     every page, since the header names the section that is open.
+     Without the version it is Kiln's page path below the site root,
+     ~-prefixed like a shell prompt: every parent segment is a crumb
+     link — ~ itself included, the site root — while the last segment
+     is the current location and stays plain text. */
   function updatePath() {
     const path = document.querySelector(".keep-status__path");
     if (!path) return;
+    const version = versionLabel();
+    if (version) {
+      path.textContent = version;
+      return;
+    }
     const base = KeepUtils.siteBase().pathname;
     let rel = location.pathname.startsWith(base)
       ? location.pathname.slice(base.length)
@@ -87,14 +91,7 @@
 
     const parts = rel ? rel.split("/") : [];
     const frag = document.createDocumentFragment();
-    const version = versionLabel();
-    if (!parts.length) {
-      frag.appendChild(document.createTextNode(version || "~"));
-      path.replaceChildren(frag);
-      return;
-    }
-    if (version) frag.appendChild(document.createTextNode(version + " "));
-    frag.appendChild(crumb("~", base));
+    frag.appendChild(parts.length ? crumb("~", base) : document.createTextNode("~"));
     parts.forEach(function (part, i) {
       frag.appendChild(document.createTextNode("/"));
       frag.appendChild(

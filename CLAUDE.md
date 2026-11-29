@@ -1829,11 +1829,11 @@ from each the disk byte for byte and prove both keys.
   - Added to Kiln's stylesheet, in one block before its rules for narrow screens: the tones
     of a sample of the screen of `keep` (three colours that every theme sets), the sentence
     of the home page and its button to the released file, and the size of a citation.
-  - The frame of Keep shows the version of the program, as `v2.0`, on every page: on the
-    home page in place of the path `~` that Kiln's frame shows there, and on the other pages
-    before Kiln's path, as `v2.0 ~/usage`, with `~` as the link to the home page. It is
-    `extra.keep_version` of `mkdocs.yml`, which `overrides/main.html` hands to every page in
-    a `meta` element and `page-chrome.js` shows.
+  - The frame of Keep shows the version of the program alone, as `v2.0`, on every page,
+    where Kiln's frame shows the path of the page, as `~` or `~/usage`. The header names
+    the section that is open. The version is `extra.keep_version` of `mkdocs.yml`, which
+    `overrides/main.html` hands to every page in a `meta` element and `page-chrome.js`
+    shows. Without that element the frame shows Kiln's path.
   - The themes are Kiln's five in its order: `terminal`, which a reader gets first, `system
     light`, `system dark`, `phosphor` and `nord`. The key `t` goes to the next.
   - The keys are Kiln's: `j` and `k` a step, `gg` and `G` the start and the end, `h` and `l`
@@ -1841,7 +1841,7 @@ from each the disk byte for byte and prove both keys.
     The About page lists them for the reader, because the palette that lists them in Kiln is
     not there.
   - As in Kiln, a page has no sidebar and no table of contents, the frame has the sections
-    on its upper line and the path of the page and the position in it on its lower line, the
+    on its upper line and the position in the page on its lower line, the
     first heading shimmers under the pointer, a code block has a copy button and a link to
     another site opens in a tab of its own.
 - There are four pages, written in Markdown:
