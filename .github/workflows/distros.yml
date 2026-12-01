@@ -23,6 +23,7 @@ on:
       - tests/compat-guest.sh
       - tests/compat-images.txt
       - tests/get-avml.sh
+      - tests/pipeline.sh
       - .github/workflows/distros.yml
   workflow_dispatch:
 
@@ -56,9 +57,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install musl and QEMU
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends xorriso musl-tools qemu-system-x86 qemu-utils
+        run: tests/pipeline.sh apt xorriso musl-tools qemu-system-x86 qemu-utils
       - name: KVM
         run: |
           if [ -e /dev/kvm ]; then sudo chmod 666 /dev/kvm; ls -l /dev/kvm; else echo "no /dev/kvm, the guest is emulated"; fi

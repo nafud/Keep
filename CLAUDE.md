@@ -44,9 +44,10 @@ badges, as the README of Kiln has them.
 | `docs/`, `overrides/`, `zensical.toml` | GitHub Pages | The pages of Keep, built with Zensical: the home page `index.md` and the sections `installation.md`, `usage.md` and `about.md`, the stylesheet `stylesheets/extra.css`, the page scripts in `javascripts/`, the fonts in `assets/fonts/`, and the templates in `overrides/` |
 | `requirements.in`, `requirements.txt` | pipeline, workstation | The packages that build the pages: Zensical, and in the second file every package it brings along, each with its version and its SHA-256 |
 | `tests/pages-check.sh` | test, workstation and pipeline | Builds the pages with `zensical build --strict` and reads what was built: the pages, the frame, that nothing is loaded from another host, the links and files of a page, the version, the references |
+| `tests/pipeline.sh` | pipeline | What the workflows share: which checks a change needs (`plan`), whether a commit has passed them already (`passed`), and the installation of packages on a runner (`apt`) |
 | `LICENSE` | | The MIT licence of Keep, with the name of its author |
 | `README.md` | GitHub | The front of the repository: the word Keep as `docs/assets/images/keep-logo-readme.svg`, the sentence of the home page, and badges for the pages, the stars, the forks and the licence |
-| `.github/workflows/` | GitHub | `checks.yml` runs the self-test and the unit checks, builds and reads the pages, builds `keep` and keeps the file, and runs `compat-check.sh` on two runner images on every push. `distros.yml` runs it in guests of ten distribution releases. `pages.yml` builds the pages and publishes them from `main`. `release.yml` publishes a release: `keep` as the pipeline builds it from `main`, with its SHA-256 |
+| `.github/workflows/` | GitHub | `checks.yml` runs the self-test and builds `keep` and keeps the file on every push, and, where the change needs it, the unit checks, the check of the pages and `compat-check.sh` on two runner images. `distros.yml` runs it in guests of ten distribution releases. `pages.yml` builds the pages and publishes them from `main`. `release.yml` publishes a release: `keep` as the pipeline builds it from `main`, with its SHA-256 |
 
 `kcore-keyscan.c` includes `src/keyscan.h`, and the `Makefile` at the root builds `keep` from
 `src/` and from `kcore-keyscan.c`, so the scanner stays at the root. `vkverify.py` stands
@@ -1752,7 +1753,8 @@ from each the disk byte for byte and prove both keys.
 
 ## The pipeline and the page
 
-- `checks.yml` has four jobs on every push and pull request. `selftest` runs
+- `checks.yml` has five jobs on every push and pull request. `plan` says which of the others
+  the change needs. `selftest` runs
   `tests/selftest.sh -a` and `tests/unit-check.sh -a`, the second with AVML, which
   `tests/get-avml.sh` fetches by its pinned SHA-256 and which converts the images of `keep`.
   `pages` installs Zensical by the hashes of `requirements.txt` and runs `tests/pages-check.sh`.
@@ -1762,6 +1764,46 @@ from each the disk byte for byte and prove both keys.
   memory images as root on the runner images `ubuntu-24.04` and `ubuntu-22.04`, which offer
   device-mapper, loop devices, FAT and a readable `/proc/kcore`. No part of it may be skipped
   there.
+- The checks are not all run for every change, from 2026-12-01 on. Before that day every push
+  ran all of them, and a commit that changed a sentence of a page took 33 to 44 minutes
+  twice, once on its branch and once on `main`. Of a run of 34 minutes the jobs took: `pages`
+  14 seconds, `build` 22 seconds, `selftest` 5 minutes, of which `unit-check.sh` took over
+  four, and each of the two `compat` jobs 33 minutes, of which `compat-check.sh` took 32.
+  That half hour is work and no waiting: the runner has 16 GiB of memory, `compat` takes an
+  image of it two or three times, has AVML take one more, and `keep` searches the memory for
+  keys in every one of its runs, most of which are repeated with the build that has the
+  sanitizers. A job of `distros.yml`, whose guest has little memory, takes six to eight
+  minutes with the same script.
+  - `tests/pipeline.sh plan` reads the names of the files that a change touches. The change
+    needs the checks of the program, `unit-check.sh` and `compat`, unless every file is one
+    that the script knows as no part of the program and of its checks: the pages and what
+    builds them, `README.md`, `CLAUDE.md`, `LICENSE`, `.gitignore`, the settings of
+    dependabot, `tests/selftest.sh`, and the workflows `pages.yml`, `release.yml` and
+    `distros.yml`. A file it does not know counts as the program. The check of the pages is
+    needed where a file of the pages is touched, or the program, whose version they name.
+    `selftest.sh` holds the lists against the files of the repository.
+  - A branch is compared with `main` where it left it, so its checks cover all it adds,
+    whatever the last push brought. A push to `main` is compared with the commit before it.
+    A pull request is compared with its base. A run started by hand is compared with nothing
+    and runs every check, as does a push whose commit before is not known.
+  - Where the commit that arrives on `main` has passed the checks already, as the head of the
+    branch it came from, `main` does not run them again: `tests/pipeline.sh passed` finds
+    the earlier run for the same commit in which the jobs ran. Where it finds none, or GitHub
+    cannot be asked, the checks run.
+  - `selftest.sh` and `build` run for every change. `build` is the record of what a commit
+    builds, which `release.yml` asks for.
+  - A job that is left out counts as passed in the result of a run. So `release.yml` does
+    not take any run that ended with success: it asks `pipeline.sh passed` for one in which
+    `compat` ran. For a commit that touched no part of the program there is none, and the
+    checks are started by hand from `main` before the release.
+  - On `main` no run ends another: each push has its own. Before, a push to `main` ended the
+    run of the push before it, and with a comparison against the commit before, the checks
+    of that earlier push would have been lost. On a branch a new push ends the run before.
+  - A proposal of dependabot is checked as a pull request and no longer as a push as well.
+  - Packages are installed through `tests/pipeline.sh apt`. An `apt-get update` that could
+    not reach every source is no error by itself. On 2026-11-26 the run of `distros.yml` for
+    the commit of release 2.0 failed in one job because `packages.microsoft.com`, a source
+    of the runner image that Keep takes nothing from, answered 403.
 - So every run of `compat` and of `distros.yml` is a run of `keep` against the cryptsetup and
   the dmsetup of that system. In the build with the sanitizers that `compat` runs at the same
   places, the search of memory is compiled without them, because with them it takes eight
@@ -1780,7 +1822,8 @@ from each the disk byte for byte and prove both keys.
   published value are entered in the list.
 - `release.yml` publishes a release. It is started by hand from `main` and takes no input:
   the version is the one that the program names, and the tag is `v` and that version. It
-  ends without a release where `checks.yml` has not ended with success for the commit, where
+  ends without a release where `checks.yml` has not ended with success for the commit in a
+  run in which `compat` ran, where
   the version is none of a release, as `2.0-rc1` is none, where the tag is there, and where
   the file that it builds is not byte for byte the file that the job `build` of those checks
   built from the same commit. A release has `keep`, `keep.sha256` and `musl-copyright.txt`,
@@ -1808,7 +1851,13 @@ from each the disk byte for byte and prove both keys.
 - Actions are pinned by commit hash with the release in a comment. `dependabot.yml` proposes
   their updates.
 - `pages.yml` builds the pages with `zensical build --strict` and publishes `site/`, from `main`
-  only.
+  only. It has two jobs. `build` runs `tests/pages-check.sh` first, so pages that do not pass
+  are not published, and keeps what it built. `deploy` publishes that. They were one job up
+  to 2026-12-01, and two of the 19 runs that a push had started failed, on 2026-11-28 and 2026-11-29:
+  the step that publishes asked GitHub for what the step before had kept half a second
+  earlier and was told that nothing was there. The second attempt of such a run found two
+  copies and failed too, and the pages were then published by a run started by hand. A run
+  that publishes is no longer ended by a later one, which waits.
 - The pages describe `keep` in the version of `KEEP_VERSION`, which
   `pages-check.sh` compares with what the built pages name and `selftest.sh` with their
   sources: the screen on the installation page, the version on the frame of every page,

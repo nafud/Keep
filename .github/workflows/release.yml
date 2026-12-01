@@ -4,7 +4,10 @@
 # the one that the program names (KEEP_VERSION in src/triage.h), and the tag is v and that
 # version, so the two cannot differ. The run ends without a release where
 #
-#   - checks.yml has not ended with success for this commit,
+#   - checks.yml has not ended with success for this commit in a run that left compat out
+#     for nothing. checks.yml leaves it out for a change that does not touch the program, and
+#     such a run says nothing about the program. For a commit of that kind the checks are
+#     started by hand first, from main, which runs every one of them,
 #   - the version is none of a release, as 2.0-rc1 is none,
 #   - the tag is there already,
 #   - the file that it builds is not, byte for byte, the file that the job build of those
@@ -46,14 +49,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow checks.yml --commit "$GITHUB_SHA" \
-                    --status success --limit 1 --json databaseId --jq '.[].databaseId')
-          [ -n "$run" ] || { echo "checks.yml has not ended with success for $GITHUB_SHA" >&2; exit 1; }
-          echo "run=$run" >> "$GITHUB_OUTPUT"
+          run=$(tests/pipeline.sh passed "$GITHUB_SHA" program) ||
+              { echo "checks.yml has not ended with success, compat included, for $GITHUB_SHA: start it by hand from main" >&2; exit 1; }
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
       - name: Install musl
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends musl-tools
+        run: tests/pipeline.sh apt musl-tools
       - name: Build keep
         run: make keep
       - name: The file is static and names a version that has no tag

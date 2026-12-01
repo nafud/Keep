@@ -19,6 +19,9 @@
 #              again as qemu-img writes it in the formats of virtual machines and as
 #              ewfacquirestream writes it as an EnCase image
 #   usage      -h of a script prints its head comment, and a wrong option is refused
+#   pipeline   tests/pipeline.sh, which says what checks a change needs in the pipeline:
+#              the checks of the program for every file but those it knows as pages and
+#              texts, and all of them where it has nothing to compare with
 #   page       the sources of the pages in docs/ show the version of the C program and no
 #              other, zensical.toml names it for the frame, and the home page offers the file of
 #              that release. The pages themselves are built and read by tests/pages-check.sh
@@ -376,7 +379,7 @@ fi
 # is an error
 usage_text() {
     local f
-    for f in tests/selftest.sh tests/compat-guest.sh tests/unit-check.sh; do
+    for f in tests/selftest.sh tests/compat-guest.sh tests/unit-check.sh tests/pipeline.sh; do
         bash -p "$f" -h > "$T/usage.txt" || return 1
         awk 'NR == 1 { next } !/^#/ { exit } { print }' "$f" | cmp -s - "$T/usage.txt" || { echo "$f -h does not print its head comment"; return 1; }
         [ "$(wc -l < "$T/usage.txt")" -gt 5 ] || return 1
@@ -384,6 +387,37 @@ usage_text() {
     done
 }
 check "the scripts print their head comment with -h and refuse a wrong option with status 2" usage_text
+
+# ---- pipeline ----------------------------------------------------------------------------------
+# What the pipeline leaves out for a change is decided by tests/pipeline.sh. A file that it took
+# for a text while it is a part of the program would have compat left out for a change of the
+# program, so the lists are held against the files of the repository here.
+pipeline() {
+    local f got
+    plan_of() { printf '%s\n' "$@" | bash -p tests/pipeline.sh names | tr '\n' ' '; }
+    want() { got=$(plan_of "${@:2}"); [ "$got" = "$1" ] || { echo "for ${*:2}: $got, not $1"; return 1; }; }
+    want "program=false pages=false " README.md CLAUDE.md LICENSE .gitignore .github/dependabot.yml tests/selftest.sh || return 1
+    want "program=false pages=false " .github/workflows/pages.yml .github/workflows/release.yml .github/workflows/distros.yml || return 1
+    want "program=false pages=true " docs/usage.md docs/stylesheets/extra.css overrides/main.html zensical.toml requirements.txt tests/pages-check.sh || return 1
+    want "program=false pages=true " README.md docs/index.md || return 1
+    want "program=true pages=true " docs/usage.md src/dm.c || return 1
+    want "program=true pages=true " a-file-it-does-not-know || return 1
+    want "program=false pages=false " "" || return 1
+    # every file of the program and of its checks, as the repository has them
+    for f in Makefile kcore-keyscan.c vkverify.py src/*.c src/*.h tests/*.c tests/*.py tests/*.sh tests/*.txt .github/workflows/checks.yml; do
+        case $f in tests/selftest.sh|tests/pages-check.sh) continue ;; esac
+        [ -e "$f" ] || continue
+        want "program=true pages=true " "$f" || return 1
+    done
+    # nothing to compare with: everything
+    for f in "" 0000000000000000000000000000000000000000; do
+        got=$(bash -p tests/pipeline.sh plan "$f" HEAD | tr '\n' ' ')
+        [ "$got" = "program=true pages=true " ] || { echo "plan with the base '$f': $got"; return 1; }
+    done
+    bash -p tests/pipeline.sh passed 0 nothing > /dev/null 2>&1; [ $? -eq 2 ] || { echo "passed takes a word it does not know"; return 1; }
+    bash -p tests/pipeline.sh apt > /dev/null 2>&1; [ $? -eq 2 ] || { echo "apt runs without a package"; return 1; }
+}
+check "pipeline.sh asks for the checks of the program for every file but the pages and the texts" pipeline
 
 # ---- page --------------------------------------------------------------------------------------
 # The pages are built and read by tests/pages-check.sh, which needs Zensical. What can be seen

@@ -2,9 +2,20 @@
 #
 # The pages are built from zensical.toml, docs/ and overrides/ with the packages of
 # requirements.txt, each of which is pinned by its SHA-256 and refused on a mismatch. They are
-# published from main only: a manual run from another branch does nothing. tests/pages-check.sh
-# builds and reads the same pages on every push, in checks.yml. The repository setting "Pages,
-# Source: GitHub Actions" has to be chosen once by hand before the first run.
+# published from main only: a manual run from another branch does nothing. The repository
+# setting "Pages, Source: GitHub Actions" has to be chosen once by hand before the first run.
+#
+# There are two jobs. build runs tests/pages-check.sh, which builds the pages and reads them,
+# and only then builds what is published: pages that do not pass are not published. deploy
+# publishes what build kept. They are two jobs because the step that publishes asks GitHub
+# for what the step before it has just kept, and in one job it asked within half a second and
+# was twice told that nothing was there. A second attempt of such a run then found two
+# copies and failed as well. With two jobs the copy is there when deploy starts, and a second
+# attempt of deploy alone finds the one copy of build.
+#
+# A run that publishes is not ended by a later one: the later one waits. The action
+# configure-pages is not used: it hands the address of the site to a builder that asks for it,
+# and Zensical has it from zensical.toml.
 name: pages
 
 on:
@@ -15,41 +26,50 @@ on:
       - overrides/**
       - zensical.toml
       - requirements.txt
+      - tests/pages-check.sh
       - .github/workflows/pages.yml
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
-  deploy:
+  build:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
       - name: Install Zensical by its pinned hashes
         run: |
           python3 --version
           python3 -m venv "$RUNNER_TEMP/pages"
           "$RUNNER_TEMP/pages/bin/pip" install --quiet --require-hashes -r requirements.txt
+      - name: Read the pages before they are published
+        run: ZENSICAL="$RUNNER_TEMP/pages/bin/zensical" tests/pages-check.sh
       - name: Build the pages
         run: |
           "$RUNNER_TEMP/pages/bin/zensical" build --strict
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

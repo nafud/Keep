@@ -1,5 +1,6 @@
 # The checks of Keep on every push and pull request.
 #
+#   plan       tests/pipeline.sh plan: which of the checks below the change needs
 #   selftest   tests/selftest.sh -a: the static checks, the scanner on fixtures and the verifier
 #              on LUKS headers made by cryptsetup, on disks of virtual machines and on EnCase
 #              images.
@@ -17,11 +18,35 @@
 # A green compat job is a statement about the kernel and the cryptsetup of that runner image and
 # about nothing else. Its first step prints both.
 #
+# compat takes half an hour, and unit-check.sh five minutes: compat reads the 16 GiB of memory
+# of its runner several times and searches them for keys. So the job plan leaves both out for a
+# change that touches the pages or the texts of the repository alone, and the check of the
+# pages for a change that touches none of them. What a change is compared with:
+#
+#   a branch          main, at the commit where the branch left it. The checks of a branch
+#                     cover all that it adds to main, whatever its last push brought
+#   main              the commit before the push. And where the commit that arrives has passed
+#                     these checks already, as the head of the branch it came from, they are
+#                     not run a second time
+#   a pull request    its base
+#   a run by hand     nothing: every check runs
+#
+# The self-test and the build run for every change: the build is the record of what a commit
+# builds, and release.yml asks for it. A job that is left out counts as passed in the result of
+# the run, so release.yml asks for a run in which compat was not left out.
+#
+# On main no run ends another, and each stands for its own push: the checks of a commit would
+# otherwise be lost to the next push, which is compared with that commit and not with the one
+# before it. On a branch a new push ends the run of the one before.
+#
 # Actions are pinned by commit, and .github/dependabot.yml proposes their updates.
 name: checks
 
 on:
   push:
+    # a proposal of dependabot is a pull request, and is checked as one
+    branches-ignore:
+      - dependabot/**
   pull_request:
   workflow_dispatch:
 
@@ -29,11 +54,62 @@ permissions:
   contents: read
 
 concurrency:
-  group: checks-${{ github.ref }}
+  group: checks-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: true
 
 jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read     # the earlier runs of these checks for the same commit
+    outputs:
+      program: ${{ steps.plan.outputs.program }}
+      pages: ${{ steps.plan.outputs.pages }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0    # the history, to compare with
+      - name: Which checks this change needs
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          BASE_REF: ${{ github.base_ref }}
+          MAIN: ${{ github.event.repository.default_branch }}
+        run: |
+          on_main=false
+          case $EVENT in
+              push)
+                  if [ "$GITHUB_REF" = "refs/heads/$MAIN" ]; then on_main=true; base=$BEFORE
+                  else base=$(git merge-base "origin/$MAIN" HEAD) || base=; fi ;;
+              pull_request)
+                  base=$(git merge-base "origin/$BASE_REF" HEAD) || base= ;;
+              *)  base= ;;
+          esac
+          echo "compared with: ${base:-nothing, every check runs}"
+          tests/pipeline.sh plan "$base" HEAD > "$RUNNER_TEMP/plan.txt"
+          cat "$RUNNER_TEMP/plan.txt"
+          program=$(sed -n 's/^program=//p' "$RUNNER_TEMP/plan.txt")
+          pages=$(sed -n 's/^pages=//p' "$RUNNER_TEMP/plan.txt")
+          case "$program $pages" in "true true"|"false true"|"false false") ;; *) echo "no plan" >&2; exit 1 ;; esac
+          if [ "$on_main" = true ]; then
+              for what in program pages; do
+                  [ "${!what}" = true ] || continue
+                  if run=$(tests/pipeline.sh passed "$GITHUB_SHA" "$what"); then
+                      echo "$what: this commit has passed in run $run and is not checked again"
+                      printf -v "$what" false
+                  fi
+              done
+          fi
+          echo "program=$program" | tee -a "$GITHUB_OUTPUT"
+          echo "pages=$pages" | tee -a "$GITHUB_OUTPUT"
+
   selftest:
+    needs: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -41,9 +117,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install shellcheck, cryptsetup, qemu-img, ewfacquirestream and musl
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends shellcheck cryptsetup-bin qemu-utils ewf-tools musl-tools
+        run: tests/pipeline.sh apt shellcheck cryptsetup-bin qemu-utils ewf-tools musl-tools
       - name: Versions
         run: |
           bash --version | head -n 1
@@ -55,11 +129,15 @@ jobs:
         run: tests/selftest.sh -a
       # The compressed memory image of keep is given to AVML itself, which converts it.
       - name: Fetch AVML by its pinned SHA-256
+        if: needs.plan.outputs.program == 'true'
         run: tests/get-avml.sh "$RUNNER_TEMP/avml"
       - name: The parts of keep
+        if: needs.plan.outputs.program == 'true'
         run: AVML="$RUNNER_TEMP/avml" tests/unit-check.sh -a
 
   pages:
+    needs: plan
+    if: needs.plan.outputs.pages == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -83,8 +161,7 @@ jobs:
           persist-credentials: false
       - name: Install musl
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends musl-tools
+          tests/pipeline.sh apt musl-tools
           musl-gcc --version | head -n 1
           dpkg-query -W -f='musl-dev ${Version}\n' musl-dev
       - name: Build keep
@@ -111,6 +188,8 @@ jobs:
   # with known keys, as on a throwaway guest. The first step records what the runner offers,
   # because the check can only say something about the kernel and the cryptsetup it met.
   compat:
+    needs: plan
+    if: needs.plan.outputs.program == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -128,9 +207,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Install musl, cryptsetup, dmsetup, the tools of FAT and LVM
-        run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends musl-tools cryptsetup-bin dmsetup dosfstools lvm2
+        run: tests/pipeline.sh apt musl-tools cryptsetup-bin dmsetup dosfstools lvm2
       - name: What the runner offers
         run: |
           uname -r
