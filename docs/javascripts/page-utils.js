@@ -1,6 +1,6 @@
 /* Shared helpers for the site's page scripts.
 
-   Loaded before the other extra_javascript files (see mkdocs.yml), which
+   Loaded before the other extra_javascript files (see zensical.toml), which
    read `KeepUtils` from the shared global script scope. */
 
 const KeepUtils = {
@@ -49,9 +49,9 @@ const KeepUtils = {
   },
 
   /* Runs fn once the page is ready and again after every
-     navigation.instant page change. Material's document$ BehaviorSubject
+     navigation.instant page change. The theme's document$ subject
      emits on subscribe, so it alone covers the initial load; the
-     DOMContentLoaded fallback only matters when the Material bundle (and
+     DOMContentLoaded fallback only matters when the theme bundle (and
      with it instant navigation) is absent. Registering both would run fn
      twice on every full page load. */
   onPageChange: function (fn) {

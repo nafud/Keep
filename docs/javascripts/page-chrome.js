@@ -62,7 +62,7 @@
   }
 
   /* The version of the program, v2.0, which overrides/main.html names
-     in a meta element from mkdocs.yml on every page. Empty without
+     in a meta element from zensical.toml on every page. Empty without
      that element, and the frame is then Kiln's path. */
   function versionLabel() {
     const meta = document.querySelector('meta[name="keep-version"]');

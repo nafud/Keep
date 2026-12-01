@@ -5,7 +5,7 @@
 #              images.
 #              tests/unit-check.sh -a: the parts of keep, each against an independent source,
 #              in a static build and in one with the sanitizers of the compiler
-#   pages      tests/pages-check.sh: the pages of Keep build with MkDocs from the packages that
+#   pages      tests/pages-check.sh: the pages of Keep build with Zensical from the packages that
 #              requirements.txt pins, and what is built loads nothing from another host
 #   build      make: keep builds static against musl with the warnings as errors. The file
 #              and its SHA-256 are kept as an artifact
@@ -66,13 +66,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Install MkDocs by its pinned hashes
+      - name: Install Zensical by its pinned hashes
         run: |
           python3 --version
           python3 -m venv "$RUNNER_TEMP/pages"
           "$RUNNER_TEMP/pages/bin/pip" install --quiet --require-hashes -r requirements.txt
       - name: Build the pages and read them
-        run: MKDOCS="$RUNNER_TEMP/pages/bin/mkdocs" tests/pages-check.sh
+        run: ZENSICAL="$RUNNER_TEMP/pages/bin/zensical" tests/pages-check.sh
 
   build:
     runs-on: ubuntu-24.04

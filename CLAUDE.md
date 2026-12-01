@@ -41,9 +41,9 @@ badges, as the README of Kiln has them.
 | `tests/selftest.sh` | test, workstation and pipeline | Runs the checks of the scanner and of the verifier, which need neither root nor device-mapper, and the static checks of every script, and ends with `RESULT: PASS` or `RESULT: FAIL` |
 | `tests/unit-check.sh` | test, workstation and pipeline | Builds `keep` and its parts twice, statically and with the sanitizers of the compiler, and checks each against an independent source: `hashlib`, Python's `json`, `cryptsetup`, AVML |
 | `tests/keep-unit.c` | test | Runs one part of the program at a time, for `unit-check.sh`, and counts the pages of a file or of a block device that lie in the page cache, for `compat-check.sh` as well |
-| `docs/`, `overrides/`, `mkdocs.yml` | GitHub Pages | The pages of Keep, built with Material for MkDocs: the home page `index.md` and the sections `installation.md`, `usage.md` and `about.md`, the stylesheet `stylesheets/extra.css`, the page scripts in `javascripts/`, the fonts in `assets/fonts/`, and the templates in `overrides/` |
-| `requirements.in`, `requirements.txt` | pipeline, workstation | The packages that build the pages: MkDocs and Material, and in the second file every package they bring along, each with its version and its SHA-256 |
-| `tests/pages-check.sh` | test, workstation and pipeline | Builds the pages with `mkdocs build --strict` and reads what was built: the pages, the frame, that nothing is loaded from another host, the version, the references |
+| `docs/`, `overrides/`, `zensical.toml` | GitHub Pages | The pages of Keep, built with Zensical: the home page `index.md` and the sections `installation.md`, `usage.md` and `about.md`, the stylesheet `stylesheets/extra.css`, the page scripts in `javascripts/`, the fonts in `assets/fonts/`, and the templates in `overrides/` |
+| `requirements.in`, `requirements.txt` | pipeline, workstation | The packages that build the pages: Zensical, and in the second file every package it brings along, each with its version and its SHA-256 |
+| `tests/pages-check.sh` | test, workstation and pipeline | Builds the pages with `zensical build --strict` and reads what was built: the pages, the frame, that nothing is loaded from another host, the links and files of a page, the version, the references |
 | `LICENSE` | | The MIT licence of Keep, with the name of its author |
 | `README.md` | GitHub | The front of the repository: the word Keep as `docs/assets/images/keep-logo-readme.svg`, the sentence of the home page, and badges for the pages, the stars, the forks and the licence |
 | `.github/workflows/` | GitHub | `checks.yml` runs the self-test and the unit checks, builds and reads the pages, builds `keep` and keeps the file, and runs `compat-check.sh` on two runner images on every push. `distros.yml` runs it in guests of ten distribution releases. `pages.yml` builds the pages and publishes them from `main`. `release.yml` publishes a release: `keep` as the pipeline builds it from `main`, with its SHA-256 |
@@ -1461,7 +1461,7 @@ connected. It is one run, minutes after the start:
    `tests/unit-check.sh` against an independent source and runs there with the sanitizers of
    the compiler as well.
 5. Python is standard library only and is run with `-I`. This is said of `vkverify.py` and of
-   the checks. MkDocs, which builds the pages, is no tool of Keep: it runs on a workstation
+   the checks. Zensical, which builds the pages, is no tool of Keep: it runs on a workstation
    and in the pipeline, from the packages of `requirements.txt`.
 6. What is downloaded is pinned by a checksum and refused on a mismatch: the binary of AVML
    for the checks (`tests/get-avml.sh`), the cloud images of the guests
@@ -1494,14 +1494,14 @@ and its parts, and `tests/pages-check.sh` for the pages. The pipeline runs the f
 ```bash
 tests/selftest.sh
 tests/unit-check.sh
-MKDOCS=~/keep-pages/bin/mkdocs tests/pages-check.sh
+ZENSICAL=~/keep-pages/bin/zensical tests/pages-check.sh
 ```
 
 The self-test begins with the static checks: `bash -n` and `shellcheck -S warning` on every
 script of `tests/`, a compile of the two Python files, and a static build of the scanner with
 `-Wall -Werror`.
 
-`tests/pages-check.sh` builds the pages with MkDocs and ends with `RESULT: PASS` as well. It
+`tests/pages-check.sh` builds the pages with Zensical and ends with `RESULT: PASS` as well. It
 needs the packages of `requirements.txt`, so it is a script of its own and the self-test
 does not run it. What it reads in the built pages is said in "The pipeline and the page".
 
@@ -1755,7 +1755,7 @@ from each the disk byte for byte and prove both keys.
 - `checks.yml` has four jobs on every push and pull request. `selftest` runs
   `tests/selftest.sh -a` and `tests/unit-check.sh -a`, the second with AVML, which
   `tests/get-avml.sh` fetches by its pinned SHA-256 and which converts the images of `keep`.
-  `pages` installs MkDocs by the hashes of `requirements.txt` and runs `tests/pages-check.sh`.
+  `pages` installs Zensical by the hashes of `requirements.txt` and runs `tests/pages-check.sh`.
   `build` builds `keep` with `make`, looks that the file is static, names its version and
   refuses a wrong option with status 2, and keeps the file with its SHA-256 as an artifact.
   `compat` builds `keep`, also with the sanitizers, and runs `tests/compat-check.sh` with
@@ -1807,7 +1807,7 @@ from each the disk byte for byte and prove both keys.
   carries `musl-copyright.txt`, which the About page names in its section on the licence.
 - Actions are pinned by commit hash with the release in a comment. `dependabot.yml` proposes
   their updates.
-- `pages.yml` builds the pages with `mkdocs build --strict` and publishes `site/`, from `main`
+- `pages.yml` builds the pages with `zensical build --strict` and publishes `site/`, from `main`
   only.
 - The pages describe `keep` in the version of `KEEP_VERSION`, which
   `pages-check.sh` compares with what the built pages name and `selftest.sh` with their
@@ -1817,21 +1817,61 @@ from each the disk byte for byte and prove both keys.
   no release, as one with a suffix, the address they ask for leads nowhere, and the home
   page is then to be given something else to offer. A sentence on the pages follows rule 8
   like any other: it comes from the source of a version or from a run, and says which.
-- The pages are built with Material for MkDocs, in the setup of the site of Kiln
-  (github.com/nafud/Kiln): its `mkdocs.yml`, its templates in `overrides/`, its stylesheet
+- The pages are built with Zensical, in the setup of the site of Kiln
+  (github.com/nafud/Kiln): its `zensical.toml`, its templates in `overrides/`, its stylesheet
   `docs/stylesheets/extra.css` and its page scripts in `docs/javascripts/`, with `kiln` in
   their names turned into `keep`. A change of the look or of what the pages do starts from
   what Kiln does, and is taken over from there.
+  - Zensical is the successor of Material for MkDocs by the same authors, and the pages
+    were built with Material for MkDocs up to 2026-12-01. Kiln moved first, and Keep took its
+    move over: `zensical.toml` in place of `mkdocs.yml`, the `modern` variant of the theme,
+    which is its default look, and the templates written for MiniJinja, in which the entries
+    of the navigation are `nav.items` and reading a field of a value that is not there ends
+    the build. The pinned version is 0.1.4, of a 0.x line with a release about every week.
+    A newer version can rename what the stylesheet and the scripts hook in the theme, which
+    `pages-check.sh` reads for, and can change the look, which it does not see: the pages
+    are looked at after an update.
   - Left out of Kiln's setup: the jump palette (`quick-jump.js`, its rules in the stylesheet
-    and the bar of the home page), the search plugin with its index, and the content widgets
-    (`widgets.js`). `mkdocs.yml` has `plugins: []`, and the header template renders no search
-    form.
+    and the bar of the home page), the search with its index, and the content widgets
+    (`widgets.js`). The search is on by default, so `zensical.toml` turns it off, and the
+    header template renders no search form. The builder still writes a `search.json`, which
+    has no entry. Kiln's plugin for the description of a page is left out as well: every
+    page has the sentence of `site_description`, as before.
+  - Two plugins of the builder are on, as in Kiln. `privacy` is used for one thing: it gives
+    every link to another site `target="_blank"` and `rel="noopener"` when the pages are
+    built, also with JavaScript off, and the script `external-links.js` that did this is
+    gone. It downloads nothing (`assets = false`). `minify` shortens the stylesheet and the
+    page scripts and names them `extra.min.css` and `*.min.js`: a script that is added to
+    `extra_javascript` is added to its `js_files` too. The HTML is not shortened, because
+    `pages-check.sh` reads it as it is written.
+  - `--strict` ends the build for a link to a page that is not there and for a `#place`
+    that no heading has. It does not look at a picture or another file, at a link written
+    from the root of the host, or at an entry of the navigation. `pages-check.sh` reads the
+    built pages for these, since every page has the navigation on its frame.
+  - The theme has no footer on these pages any more: `overrides/main.html` empties its
+    block, as it empties the sidebars, where the stylesheet hid it before. The same template
+    titles the home page `Keep` alone. The builder does not mark the home page for the
+    theme, so the template knows it by its address, and `index.md` has a front matter with
+    `title: Home`, the one page that has one, because a page without a first heading would
+    be named `Index`.
+  - What the theme does with keys: `,` and `p` lead to the page before and `.` and `n` to
+    the next. `key-nav.js` takes all four away, so that a key does what the About page lists
+    and nothing else. This was found in Kiln on Material for MkDocs as well, where `,` and
+    `.` had switched pages unnoticed.
+  - Taken over from Kiln on the same day, three corrections that were needed before the
+    move too. A link to a heading or to a reference puts it on the line where `h` and `l`
+    put a heading, 41 pixels down, where it had stood 117 pixels down: the theme adds a
+    margin of its own for a taller header. On a screen narrower than 720 pixels a code
+    block and a sample of the screen of `keep` no longer reach past the lines of the frame,
+    the text keeps the same distance from the side lines as from the upper and lower one
+    (it was 4 pixels), and a table of three or more columns is as wide as its words need
+    and can be moved sideways, where its words had been broken letter by letter.
   - Added to Kiln's stylesheet, in one block before its rules for narrow screens: the tones
     of a sample of the screen of `keep` (three colours that every theme sets), the sentence
     of the home page and its button to the released file, and the size of a citation.
   - The frame of Keep shows the version of the program alone, as `v2.0`, on every page,
     where Kiln's frame shows the path of the page, as `~` or `~/usage`. The header names
-    the section that is open. The version is `extra.keep_version` of `mkdocs.yml`, which
+    the section that is open. The version is `extra.keep_version` of `zensical.toml`, which
     `overrides/main.html` hands to every page in a `meta` element and `page-chrome.js`
     shows. Without that element the frame shows Kiln's path.
   - The themes are Kiln's five in its order: `terminal`, which a reader gets first, `system
@@ -1899,7 +1939,9 @@ from each the disk byte for byte and prove both keys.
   Content-Security-Policy, which the hand-written page before them had.
 - To see the pages on a workstation:
   `python3 -m venv ~/keep-pages && ~/keep-pages/bin/pip install --require-hashes -r
-  requirements.txt && ~/keep-pages/bin/mkdocs serve`.
+  requirements.txt && ~/keep-pages/bin/zensical serve`, in the directory of the repository.
+  The pages are then at `http://localhost:8000/Keep/`. The builder keeps a cache in `.cache/`
+  and writes `site/`, and git ignores both.
 - `requirements.txt` is written by `pip-compile --generate-hashes` from `requirements.in`
   (pip-tools 7.7.0, with Python 3.13). The packages were installed from it with Python 3.12
   and 3.13.
@@ -1931,11 +1973,16 @@ from each the disk byte for byte and prove both keys.
     plugin `dm_dump` of Volatility 2 was looked for and not found in its wiki or in the
     repository of its community plugins, so the page does not name one.
   - The section on earlier work is no systematic review, which it says.
-  - The build of Material for MkDocs 9.8.2 says of itself that it reaches its end of life
-    on May 5, 2027, with fixes until then, and names Zensical as its successor. Keep took
-    the setup of Kiln over with 9.8.1. 9.8.2 came as a proposal of dependabot: its two
-    hashes are those that PyPI states for the release, and the pages it builds differ from
-    those of 9.8.1 in the line that names the generator and in nothing else.
+  - Material for MkDocs, which built the pages before, reaches its end of life on May 5,
+    2027, as its build 9.8.2 says of itself, and names Zensical as its successor. That is why
+    the pages moved.
+  - The pages as Zensical builds them were compared with those of Material for MkDocs 9.8.1
+    in Chromium at 1280 and at 390 pixels: the four pages look the same but for what the
+    list above names. The keys, the five themes, a link to a reference, the copy button, the
+    page for an address that is not there and the pages without JavaScript were tried in
+    that browser, from a local server and not from GitHub Pages. No other browser was tried.
+  - The packages of `requirements.txt` were installed by their hashes with Python 3.12 and
+    3.13, and `pages-check.sh` ended with `RESULT: PASS` with the first.
 
 ## Systems checked
 

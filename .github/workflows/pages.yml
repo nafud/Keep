@@ -1,6 +1,6 @@
-# Builds the pages of Keep with MkDocs and publishes them as its GitHub Pages site.
+# Builds the pages of Keep with Zensical and publishes them as its GitHub Pages site.
 #
-# The pages are built from mkdocs.yml, docs/ and overrides/ with the packages of
+# The pages are built from zensical.toml, docs/ and overrides/ with the packages of
 # requirements.txt, each of which is pinned by its SHA-256 and refused on a mismatch. They are
 # published from main only: a manual run from another branch does nothing. tests/pages-check.sh
 # builds and reads the same pages on every push, in checks.yml. The repository setting "Pages,
@@ -13,7 +13,7 @@ on:
     paths:
       - docs/**
       - overrides/**
-      - mkdocs.yml
+      - zensical.toml
       - requirements.txt
       - .github/workflows/pages.yml
   workflow_dispatch:
@@ -40,16 +40,14 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
-      - name: Install MkDocs by its pinned hashes
+      - name: Install Zensical by its pinned hashes
         run: |
           python3 --version
           python3 -m venv "$RUNNER_TEMP/pages"
           "$RUNNER_TEMP/pages/bin/pip" install --quiet --require-hashes -r requirements.txt
       - name: Build the pages
-        env:
-          NO_MKDOCS_2_WARNING: "1"
         run: |
-          "$RUNNER_TEMP/pages/bin/mkdocs" build --strict
+          "$RUNNER_TEMP/pages/bin/zensical" build --strict
       - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: site

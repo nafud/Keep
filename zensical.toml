@@ -1,0 +1,162 @@
+# The pages of Keep, built with Zensical from docs/ and overrides/.
+# The setup is that of the site of Kiln (github.com/nafud/Kiln),
+# without its jump palette, its search and its content widgets.
+# Everything lives in the project scope. Paths are relative to this
+# file.
+#
+#   pip install --require-hashes -r requirements.txt
+#   zensical serve            # the pages at http://localhost:8000/Keep/
+#   zensical build --strict   # the pages in site/, as the pipeline builds them
+
+[project]
+site_name = "Keep"
+site_description = "dm-crypt volume key triage for live Linux forensics"
+# site_url drives the canonical links, the sitemap that instant
+# navigation reads, and the root-relative asset URLs of the 404 page.
+site_url = "https://nafud.github.io/Keep/"
+repo_url = "https://github.com/nafud/Keep"
+repo_name = "nafud/Keep"
+
+extra_css = ["stylesheets/extra.css"]
+
+# page-utils.js must stay first (the shared KeepUtils global). Every
+# file listed here is also listed under the minify plugin below.
+extra_javascript = [
+  "javascripts/page-utils.js",
+  "javascripts/page-chrome.js",
+  "javascripts/ascii-logo.js",
+  "javascripts/code-copy.js",
+  "javascripts/heading-shimmer.js",
+  "javascripts/key-nav.js",
+]
+
+# The homepage, index.md, is not in nav: [keep] on the frame leads to it.
+nav = [
+  { "Installation" = "installation.md" },
+  { "Usage" = "usage.md" },
+  { "About" = "about.md" },
+]
+
+# `zensical build --strict` fails on a link to a missing page and on a
+# #fragment that matches no heading, so a renamed heading fails the
+# build instead of silently landing readers at the top of the page. It
+# does not check images, other assets, absolute links or nav entries.
+# tests/pages-check.sh covers those against the built pages.
+[project.validation]
+invalid_links = true
+invalid_link_anchors = true
+
+# The version of the program that the pages describe and that the home
+# page offers. overrides/main.html hands it to the page, and
+# page-chrome.js shows it on the frame of every page.
+# tests/pages-check.sh compares it with KEEP_VERSION of src/triage.h.
+[project.extra]
+keep_version = "2.0"
+
+[project.theme]
+variant = "modern"
+custom_dir = "overrides"
+favicon = "assets/images/keep-logo-favicon.png"
+# JetBrains Mono is self-hosted (docs/assets/fonts), so the theme
+# loads no font from another host.
+font = false
+# Only features whose machinery exists here: instant navigation (the
+# page scripts are built around it) with hover prefetch and the
+# slow-load progress bar, and the code-copy button. The sidebar and toc
+# features have nothing to act on: overrides/main.html empties the
+# site_nav block.
+features = [
+  "navigation.instant",
+  "navigation.instant.prefetch",
+  "navigation.instant.progress",
+  "content.code.copy",
+]
+
+# The site's themes, Kiln's five in Kiln's order, terminal first (the
+# first entry is what a new visitor gets). No `media` on any entry, so
+# nothing follows the OS preference: the site is terminal until the
+# reader picks. The header toggle button is hidden by extra.css. The t
+# key (key-nav.js) cycles these radios, so the toggle blocks exist to
+# make the theme render the radio group.
+#
+# A theme's identity is its scheme+primary pair. The light theme rides
+# the stock `default` scheme. Dark themes all ride `scheme = "slate"`
+# with a distinct `primary` slug, because the theme's whole dark kit
+# (Pygments, admonitions) is scoped to slate in its palette stylesheet.
+# A custom-named dark scheme would render light code blocks on a dark
+# ground.
+[[project.theme.palette]]
+scheme = "slate"
+primary = "terminal"
+accent = "cyan"
+toggle.icon = "material/toggle-switch-off"
+toggle.name = "terminal"
+
+[[project.theme.palette]]
+scheme = "default"
+primary = "white"
+accent = "blue"
+toggle.icon = "material/toggle-switch"
+toggle.name = "system light"
+
+[[project.theme.palette]]
+scheme = "slate"
+primary = "black"
+accent = "blue"
+toggle.icon = "material/toggle-switch-off"
+toggle.name = "system dark"
+
+[[project.theme.palette]]
+scheme = "slate"
+primary = "phosphor"
+accent = "green"
+toggle.icon = "material/toggle-switch-off"
+toggle.name = "phosphor"
+
+[[project.theme.palette]]
+scheme = "slate"
+primary = "nord"
+accent = "cyan"
+toggle.icon = "material/toggle-switch-off"
+toggle.name = "nord"
+
+# The site has no search. The plugin is on by default, so it is turned
+# off here, and the header override renders no search component.
+[project.plugins.search]
+enabled = false
+
+# Build-time link annotation only: every anchor to another origin gets
+# target="_blank" and rel="noopener", in content and templates alike,
+# so a link to another site opens in a tab of its own with or without
+# JavaScript. Asset downloading is off, the pages load nothing from
+# another host (tests/pages-check.sh reads them for it).
+[project.plugins.privacy]
+assets = false
+links_attr_map = { target = "_blank" }
+
+# Minifies the site's own scripts and stylesheet (the theme's bundles
+# ship minified). The built files are renamed to *.min.js / *.min.css.
+# HTML stays unminified: tests/pages-check.sh reads attributes as
+# written.
+[project.plugins.minify]
+minify_js = true
+minify_css = true
+js_files = [
+  "javascripts/page-utils.js",
+  "javascripts/page-chrome.js",
+  "javascripts/ascii-logo.js",
+  "javascripts/code-copy.js",
+  "javascripts/heading-shimmer.js",
+  "javascripts/key-nav.js",
+]
+css_files = ["stylesheets/extra.css"]
+
+[project.markdown_extensions]
+admonition = {}
+attr_list = {}
+pymdownx.details = {}
+pymdownx.superfences = {}
+pymdownx.highlight.anchor_linenums = true
+pymdownx.highlight.line_spans = "__span"
+pymdownx.highlight.pygments_lang_class = true
+pymdownx.inlinehilite = {}

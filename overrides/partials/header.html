@@ -14,17 +14,23 @@
   page changes, which do not re-render the header; on the homepage no
   item is active.
 
-  Material's palette radios (the t key advances them) are kept from
-  the stock header. Its search form is not: the site has no search
-  (mkdocs.yml turns the plugin off). The drawer label is dropped — the
-  left sidebar is gone site-wide, navigation lives here.
+  The theme's palette radios (the t key advances them) are kept from
+  the stock header. Its search component is not: the site has no
+  search (zensical.toml turns the plugin off), and without the
+  component the theme binds no search key. The drawer label is dropped
+  — the left sidebar is gone site-wide, navigation lives here.
+
+  Templates render through MiniJinja: nav.items is the list of
+  top-level entries (the nav object itself is not iterable), an item
+  carries no is_page flag, and reading an attribute of an undefined
+  value is an error rather than an empty string.
 -#}
 <header class="md-header keep-header" data-md-component="header">
   <nav class="md-header__inner keep-header__inner" aria-label="{{ lang.t('header') }}">
     <a href="{{ config.extra.homepage | d(nav.homepage.url, true) | url }}" title="{{ config.site_name | e }}" class="md-header__button md-logo keep-header__logo" aria-label="{{ config.site_name }}" data-md-component="logo">[keep]</a>
     <ul class="keep-header__nav">
-      {% for nav_item in nav %}
-        {% set link = nav_item if nav_item.is_page else nav_item.children | first %}
+      {% for nav_item in nav.items %}
+        {% set link = (nav_item.children | first) if nav_item.children else nav_item %}
         <li><a class="keep-header__link{% if nav_item.active %} keep-header__link--active{% endif %}" href="{{ link.url | url }}">{{ nav_item.title | lower }}</a></li>
       {% endfor %}
     </ul>
