@@ -43,6 +43,15 @@ void size_text(uint64_t bytes, char out[32]);
 int hex_decode(const char *hex, size_t digits, uint8_t *out);  /* 0, or -1 for another character */
 void hex_encode(const uint8_t *p, size_t n, char *out);        /* 2 * n digits and a zero byte */
 
+/*
+ * Whether the process may read (R_OK) or write (W_OK) PATH, with the rights that it acts with.
+ * access() asks for the user who started the process, without its capabilities
+ * (access_override_creds in fs/open.c), which is the other question: to a user with
+ * CAP_DAC_READ_SEARCH it denies a directory that the process reaches. Returns 0, or -1 with
+ * errno. A kernel before 5.8 has no such request, and the answer is then that of access().
+ */
+int may(const char *path, int mode);
+
 /* A path from its parts, as printf writes it. Returns -1 where it does not fit PATH_MAX bytes. */
 int pathf(char *out, const char *fmt, ...) __attribute__((format(printf, 2, 3)));
 

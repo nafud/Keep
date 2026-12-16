@@ -3,13 +3,13 @@
 ## Download { #release }
 
 ```bash
-wget https://github.com/nafud/Keep/releases/download/v2.0/keep
-wget https://github.com/nafud/Keep/releases/download/v2.0/keep.sha256
+wget https://github.com/nafud/Keep/releases/download/v2.1/keep
+wget https://github.com/nafud/Keep/releases/download/v2.1/keep.sha256
 sha256sum -c keep.sha256
 chmod +x keep
 ```
 
-`sha256sum` must answer `keep: OK`. The SHA-256 of `keep` in [release 2.0](https://github.com/nafud/Keep/releases/tag/v2.0) is shown below.
+`sha256sum` must answer `keep: OK`. The SHA-256 of `keep` in [release 2.1](https://github.com/nafud/Keep/releases/tag/v2.1) is shown below.
 
 ```text
 5cc732729ca0b1ca1a68a343231ef112b564bf19fb35005d679a070dc40f9167
@@ -21,14 +21,14 @@ The checksum file comes from the same place as the binary, so it only shows that
 
 ```bash
 sudo apt install git make musl-tools
-git clone --branch v2.0 https://github.com/nafud/Keep.git
+git clone --branch v2.1 https://github.com/nafud/Keep.git
 cd Keep
 make
 ./keep -V
 ```
 
 ```text
-keep 2.0 (2026-11)
+keep 2.1 (2026-12)
 ```
 
 On Ubuntu 24.04 with gcc 13.3.0 and musl 1.2.4, the build produces the released file byte for byte. Other toolchains were not compared. The checks of the program are run by `tests/unit-check.sh`, which needs Python 3 and `cryptsetup` and ends with `RESULT: PASS`.

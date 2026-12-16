@@ -16,6 +16,7 @@
  */
 #include "run.h"
 #include "hash.h"
+#include "sys.h"
 #include "util.h"
 
 #include <errno.h>
@@ -638,17 +639,12 @@ void run_free(struct run *r)
 int run_lock_memory(char why[160])
 {
     struct rlimit limit;
-    unsigned long long caps = 0;
-    char *status, *line;
+    uint64_t caps = 0;
 
-    /* CAP_IPC_LOCK, bit 14 of the effective capabilities, takes the limit off (mlock_future_ok
-       in mm/mmap.c). With the limit in force, what is allocated later could not be mapped. */
-    if ((status = read_text("/proc/self/status", 65536, NULL))) {
-        if ((line = strstr(status, "\nCapEff:")))
-            caps = strtoull(line + 8, NULL, 16);
-        free(status);
-    }
-    if (!(caps >> 14 & 1) && (getrlimit(RLIMIT_MEMLOCK, &limit) || limit.rlim_cur != RLIM_INFINITY)) {
+    /* CAP_IPC_LOCK takes the limit off (mlock_future_ok in mm/mmap.c). With the limit in
+       force, what is allocated later could not be mapped. */
+    sys_capabilities("/proc/self/status", &caps);
+    if (!(caps >> SYS_CAP_IPC_LOCK & 1) && (getrlimit(RLIMIT_MEMLOCK, &limit) || limit.rlim_cur != RLIM_INFINITY)) {
         snprintf(why, 160, "the memory of this program is not locked, because this user may lock only a part of it, "
                  "so a key can reach the swap space");
         return -1;
@@ -659,6 +655,11 @@ int run_lock_memory(char why[160])
         return -1;
     }
     return 0;
+}
+
+int run_lacks(const struct run *r, int cap)
+{
+    return r->has_caps && !(r->caps >> cap & 1);
 }
 
 void run_utc(char out[32], int for_name)

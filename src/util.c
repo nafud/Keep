@@ -205,6 +205,11 @@ void hex_encode(const uint8_t *p, size_t n, char *out)
     out[2 * n] = 0;
 }
 
+int may(const char *path, int mode)
+{
+    return faccessat(AT_FDCWD, path, mode, AT_EACCESS);
+}
+
 int pathf(char *out, const char *fmt, ...)
 {
     va_list ap;

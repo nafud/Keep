@@ -166,7 +166,7 @@ Some inputs are not read by `keep -s`. For an EnCase image (`E01`), the disk fil
 ```text
 triage_<host>_<UTC time>/       the keys of the running system
   triage.txt                    the lines of the screen, without colour
-  verdict.json                  the same for a program, schema keep-report/2
+  verdict.json                  the same for a program, schema keep-report/3
   headers/NAME.hdr              the LUKS header backups
   keys/NAME.vk                  the volume keys
   keys/kcore-candidates.txt     the key schedules that the search of memory found

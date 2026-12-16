@@ -31,6 +31,8 @@ struct run {
     char **stems;                       /* the names that files of volumes and keys have taken */
     size_t nstems;
     char lockdown[64];                  /* the lockdown mode of the kernel */
+    uint64_t caps;                      /* the effective capabilities of the process (sys.h) */
+    int has_caps;                       /* the kernel stated them */
     unsigned budget;                    /* proof attempts per key in the search of memory */
     int scanned, scan_ok, scan_refused; /* the search of /proc/kcore, made once */
     int scan_cut;                       /* it was ended by a signal before its end */
@@ -147,6 +149,10 @@ void run_free(struct run *r);
  * larger allocation fail, so none is taken. Returns 0, or -1 with WHY, a line for the report.
  */
 int run_lock_memory(char why[160]);
+
+/* Whether the process is without the capability CAP of sys.h, which is known where the kernel
+   stated its capabilities. */
+int run_lacks(const struct run *r, int cap);
 
 /* The time now in UTC, for a line of the report or as part of the name of a folder. */
 void run_utc(char out[32], int for_name);

@@ -181,7 +181,7 @@ Keep 1 was a shell script, `keytriage.sh`, on a tool medium with a static bash, 
 
 While the C program was being written, the pipeline ran both on the same volumes, on its two machines and in the ten guests. The C program wrote the same report line for every volume, and its header backups and keys were identical byte for byte. Once that was shown, the script and its medium were removed from the repository, whose history still keeps them, and the program is now compared with `cryptsetup` and `dmsetup` directly.
 
-These pages describe `keep` 2.0. [Installation](installation.md#release) says where to get the file of that release.
+These pages describe `keep` 2.1. [Installation](installation.md#release) says where to get the file of that release.
 
 ## Licence { #licence }
 

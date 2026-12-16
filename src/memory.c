@@ -19,6 +19,7 @@
  * placeholder without symbols in /boot. These files of the examined system are copied as bytes.
  */
 #include "memory.h"
+#include "sys.h"
 #include "util.h"
 
 #include <errno.h>
@@ -208,6 +209,7 @@ void memory_run(struct run *r, const enum image_format *formats, size_t n, struc
     err[0] = 0;
     if ((core = open("/proc/kcore", O_RDONLY | O_CLOEXEC)) < 0)
         snprintf(err, sizeof err, "/proc/kcore cannot be opened: %s%s", strerror(errno),
+                 run_lacks(r, SYS_CAP_SYS_RAWIO) ? ". The kernel opens it for a process with CAP_SYS_RAWIO" :
                  !strcmp(r->lockdown, "confidentiality") ? ". Kernel lockdown in the mode confidentiality refuses it" : "");
     else if (!(iomem = read_text("/proc/iomem", 4 << 20, NULL)))
         snprintf(err, sizeof err, "/proc/iomem cannot be read: %s", strerror(errno));

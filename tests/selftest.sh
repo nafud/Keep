@@ -226,7 +226,7 @@ if command -v cryptsetup >/dev/null; then
 r = json.load(open(sys.argv[1]))
 got = sorted((v["verdict"], v["key_sha256_16"]) for v in r["volumes"])
 want = sorted(("proven", hashlib.sha256(open(p, "rb").read()).hexdigest()[:16]) for p in sys.argv[2:])
-sys.exit(0 if r["schema"] == "keep-report/2" and got == want else "the report says %r" % got)' "$T/lab/verdict.json" "$T/keys/k256.vk" "$T/keys/k128.vk"
+sys.exit(0 if r["schema"] == "keep-report/3" and got == want else "the report says %r" % got)' "$T/lab/verdict.json" "$T/keys/k256.vk" "$T/keys/k128.vk"
     }
     check "the report of vkverify.py names both volumes as proven, each key by the start of its SHA-256" report
 

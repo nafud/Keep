@@ -510,7 +510,8 @@ static void one_key(struct run *r, const struct volume *v, struct key_result *k,
         } else {
             scan_once(r);
             if (!r->scan_ok && r->scan_refused) {
-                settle(k, V_LIVE, NULL, "the kernel refused the read of /proc/kcore");
+                settle(k, V_LIVE, NULL, "the kernel refused the read of /proc/kcore%s",
+                       run_lacks(r, SYS_CAP_SYS_RAWIO) ? ", which it opens for a process with CAP_SYS_RAWIO" : "");
             } else if (!r->scan_ok) {
                 settle(k, V_MEMORY, NULL, r->scan_cut ? "the search of /proc/kcore was ended by a signal"
                                                       : "the search of /proc/kcore failed");
@@ -664,6 +665,63 @@ static void one_volume(struct run *r, struct volume *v, const struct vol *f)
     }
 }
 
+/* Names as a sentence lists them: "a", "a and b", "a, b and c". */
+static void listed(struct str *out, const char *const *names, size_t n)
+{
+    size_t i;
+
+    for (i = 0; i < n; i++)
+        str_addf(out, "%s%s", !i ? "" : i + 1 == n ? " and " : ", ", names[i]);
+}
+
+/*
+ * As whom the run asks the kernel: its user and, of the capabilities that a run needs (sys.h),
+ * those it has and those it lacks. Root with all of them is what "sudo" gives and what a
+ * reader takes for granted, so that case has no line unless ALWAYS is set.
+ */
+static void run_as(struct run *r, int always)
+{
+    static const struct { int cap, same; const char *name, *same_name; } needed[] = {
+        { SYS_CAP_SYS_ADMIN, -1, "CAP_SYS_ADMIN", NULL },
+        { SYS_CAP_SYS_RAWIO, -1, "CAP_SYS_RAWIO", NULL },
+        { SYS_CAP_DAC_READ_SEARCH, SYS_CAP_DAC_OVERRIDE, "CAP_DAC_READ_SEARCH", "CAP_DAC_OVERRIDE" },
+        { SYS_CAP_IPC_LOCK, -1, "CAP_IPC_LOCK", NULL },
+    };
+    const char *with[4], *without[4];
+    struct str text = { 0 };
+    size_t i, nwith = 0, nwithout = 0;
+    uid_t uid = geteuid();
+
+    for (i = 0; i < sizeof needed / sizeof needed[0]; i++) {
+        if (!run_lacks(r, needed[i].cap))
+            with[nwith++] = needed[i].name;
+        else if (needed[i].same >= 0 && !run_lacks(r, needed[i].same))
+            with[nwith++] = needed[i].same_name;
+        else
+            without[nwithout++] = needed[i].name;
+    }
+    if (uid == 0 && r->has_caps && !nwithout && !always)
+        return;
+    if (uid == 0)
+        str_add(&text, "root");
+    else
+        str_addf(&text, "user %lu", (unsigned long)uid);
+    if (!r->has_caps) {
+        str_add(&text, ", with capabilities that /proc/self/status does not state");
+    } else {
+        if (nwith) {
+            str_add(&text, ", with ");
+            listed(&text, with, nwith);
+        }
+        if (nwithout) {
+            str_add(&text, ", without ");
+            listed(&text, without, nwithout);
+        }
+    }
+    run_field(r, "run as", "%s", str_text(&text));
+    str_free(&text);
+}
+
 /* The fields of a key in verdict.json, in the three places where they stand in the line of a
    volume: the cipher, the size and the location, then the route, then the name of the key. */
 /* One memory image as an object of the report, without its closing brace. The first of a run
@@ -794,11 +852,18 @@ int triage_run(const struct triage_options *o)
     run_screen(r, o->plain);
     if ((bad = hash_selftest()) || (bad = snappy_selftest()))
         return run_die("%s does not compute the example of its standard, so a proof or an image would not be reliable", bad);
-    if (geteuid() != 0)
-        return run_die("must run as root (sudo)");
+    /* The kernel gives the tables of the mapped devices to a process with CAP_SYS_ADMIN and to
+       no other, whoever its user is (ctl_ioctl in drivers/md/dm-ioctl.c). Without them there
+       is no volume to name. A process that has the capability is not asked who it is: it can
+       be root, or a user whom the capabilities were given. */
+    r->has_caps = !sys_capabilities("/proc/self/status", &r->caps);
+    if (run_lacks(r, SYS_CAP_SYS_ADMIN))
+        return run_die("needs the capability CAP_SYS_ADMIN, which %s does not have here: the kernel gives the tables of "
+                       "the mapped devices, which hold the keys, to no other process. Run it with sudo",
+                       geteuid() ? "this user" : "root");
     if (!realpath(o->dest, dest))
         return run_die("the destination directory %s: %s", o->dest, strerror(errno));
-    if (access(dest, W_OK))
+    if (may(dest, W_OK))
         return run_die("%s is not writable", dest);
     /* The file system that holds the destination, for the screen and the report. Where the
        destination lies is the examiner's decision and is not tested. A destination that the
@@ -859,6 +924,7 @@ int triage_run(const struct triage_options *o)
         size_text(kib * 1024, size_of);
         run_field(r, "memory", "%s", size_of);
     }
+    run_as(r, 0);
     run_field(r, "started", "%s", started);
     run_field(r, "output", "%s", r->out);
     if (statvfs(r->out, &vfs)) {
@@ -1002,13 +1068,13 @@ int triage_run(const struct triage_options *o)
         r->write_failed = 1;
     fclose(r->report);
 
-    /* the same verdicts for a program, schema keep-report/2. No key is in this file. */
+    /* the same verdicts for a program, schema keep-report/3. No key is in this file. */
     if ((fd = run_create(r, "verdict.json", O_WRONLY, 0600)) < 0 || !(json = fdopen(fd, "w"))) {
         r->write_failed = 1;
         if (fd >= 0)
             close(fd);
     } else {
-        fprintf(json, "{\n  \"schema\": \"keep-report/2\",\n  \"tool\": \"keep %s\",\n  \"host\": ", KEEP_VERSION);
+        fprintf(json, "{\n  \"schema\": \"keep-report/3\",\n  \"tool\": \"keep %s\",\n  \"host\": ", KEEP_VERSION);
         run_json(json, host);
         fputs(",\n  \"kernel\": ", json); run_json(json, un.release);
         fputs(",\n  \"os\": ", json); run_json(json, os);
@@ -1017,6 +1083,13 @@ int triage_run(const struct triage_options *o)
                 started, finished, cut ? "true" : "false");
         run_json(json, r->lockdown);
         fputs(",\n  \"secure_boot\": ", json); run_json(json, secure_boot);
+        /* as whom the run asked the kernel: the user, and the effective capabilities as
+           /proc/self/status states them */
+        fprintf(json, ",\n  \"uid\": %lu,\n  \"capabilities\": ", (unsigned long)geteuid());
+        if (r->has_caps)
+            fprintf(json, "\"%016llx\"", (unsigned long long)r->caps);
+        else
+            fputs("null", json);
         fputs(",\n  \"source\": \"/proc/kcore\",\n  \"destination\": ", json); run_json(json, where.s);
         fputs(",\n  \"memory\": ", json);
         if (!mem.nimages) {

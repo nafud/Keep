@@ -800,16 +800,16 @@ int dump_run(const struct dump_options *o)
         return run_die("%s does not compute the example of its standard, so a proof would not be reliable", bad);
     if (!realpath(o->dump, dump))
         return run_die("the memory dump %s: %s", o->dump, strerror(errno));
-    if (stat(dump, &st) || !S_ISREG(st.st_mode) || access(dump, R_OK))
+    if (stat(dump, &st) || !S_ISREG(st.st_mode) || may(dump, R_OK))
         return run_die("%s is not a file that can be read", dump);
     if (!realpath(o->dest, dest))
         return run_die("the destination directory %s: %s", o->dest, strerror(errno));
     if (stat(dest, &st) || !S_ISDIR(st.st_mode))
         return run_die("%s is not a directory", dest);
-    if (access(dest, W_OK))
+    if (may(dest, W_OK))
         return run_die("%s is not writable", dest);
     for (i = 0; i < o->nfiles; i++)
-        if (stat(o->files[i], &st) || (!S_ISREG(st.st_mode) && !S_ISBLK(st.st_mode)) || access(o->files[i], R_OK))
+        if (stat(o->files[i], &st) || (!S_ISREG(st.st_mode) && !S_ISBLK(st.st_mode)) || may(o->files[i], R_OK))
             return run_die("%s is not a file or a device that can be read", o->files[i]);
 
     base = strrchr(dump, '/');
@@ -1001,14 +1001,14 @@ int dump_run(const struct dump_options *o)
         r->write_failed = 1;
     fclose(r->report);
 
-    /* the same for a program, schema keep-report/2, with the fields of vkverify.py. No key is
+    /* the same for a program, schema keep-report/3, with the fields of vkverify.py. No key is
        in this file. */
     if ((fd = run_create(r, "verdict.json", O_WRONLY, 0600)) < 0 || !(json = fdopen(fd, "w"))) {
         r->write_failed = 1;
         if (fd >= 0)
             close(fd);
     } else {
-        fprintf(json, "{\n  \"schema\": \"keep-report/2\",\n  \"tool\": \"keep %s\",\n  \"started_utc\": \"%s\",\n"
+        fprintf(json, "{\n  \"schema\": \"keep-report/3\",\n  \"tool\": \"keep %s\",\n  \"started_utc\": \"%s\",\n"
                 "  \"finished_utc\": \"%s\",\n  \"interrupted\": %s,\n  \"source\": ", KEEP_VERSION, started, finished,
                 cut ? "true" : "false");
         run_json(json, base ? base + 1 : dump);

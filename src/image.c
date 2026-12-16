@@ -165,7 +165,7 @@ static int ram_ranges(const char *iomem, struct image_range **ram, size_t *nram,
         if (!(len == 10 && !memcmp(p, "System RAM", 10)) && !(len > 12 && !memcmp(p, "System RAM (", 12)))
             continue;
         if (!start && !end) {
-            snprintf(err, IMAGE_ERR_LEN, "/proc/iomem states no addresses, which it does for a reader that is not root");
+            snprintf(err, IMAGE_ERR_LEN, "/proc/iomem states no addresses, which it does for a reader without CAP_SYS_ADMIN");
             return -1;
         }
         if (end < start || end == NO_ADDRESS) {

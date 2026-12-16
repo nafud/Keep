@@ -350,6 +350,29 @@ int sys_memory(const char *meminfo, unsigned long long *kib)
     return found ? 0 : -1;
 }
 
+/* The line is "CapEff:", a tab and sixteen hexadecimal digits (render_cap_t in fs/proc/array.c). */
+int sys_capabilities(const char *status, uint64_t *effective)
+{
+    char *text = read_text(status, 1 << 16, NULL), *line, *end;
+    int found = 0;
+
+    for (line = text; line && !found; line = end ? end + 1 : NULL) {
+        size_t digits;
+
+        end = strchr(line, '\n');
+        if (strncmp(line, "CapEff:", 7))
+            continue;
+        line += 7 + strspn(line + 7, " \t");
+        digits = strspn(line, "0123456789abcdefABCDEF");
+        if (digits >= 1 && digits <= 16 && (line[digits] == '\n' || !line[digits])) {
+            *effective = strtoull(line, NULL, 16);
+            found = 1;
+        }
+    }
+    free(text);
+    return found ? 0 : -1;
+}
+
 /* A variable in efivarfs is four bytes of attributes and then its value. SecureBoot has one
    byte, so the last byte of the file is the value. */
 void sys_secure_boot(const char *dir, char *out, size_t outlen)

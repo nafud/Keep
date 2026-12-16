@@ -42,6 +42,15 @@
 #             cache and writes its copy past it: with the cache of each device let go before
 #             a run, keep-unit may count no page of such a device there after it, and none
 #             of a copy
+#   a user who is not root: what the kernel asks of a run is capabilities, and no user. A
+#             copy of the program is given them with setcap and started by the user 65534
+#             (setpriv): with CAP_SYS_ADMIN, CAP_SYS_RAWIO, CAP_DAC_READ_SEARCH and
+#             CAP_IPC_LOCK it must give the verdicts, the keys and the header backups of the
+#             run as root, in files of that user, and name its user and its capabilities.
+#             Without CAP_SYS_RAWIO it must keep and prove the key of the table and name the
+#             volume with its key in the keyring as "live copy only", with the capability as
+#             the reason. Without any it must begin nothing (where the guest has setcap and
+#             setpriv)
 #   asked to end: keep is sent SIGTERM while it searches the memory. It must end the search,
 #             keep the keys of the table all the same, say which key it did not reach, and
 #             write its report and a manifest that verifies, with status 1
@@ -123,6 +132,7 @@ for n in kc_l2 kc_l1 kc_null No kc_pv kc_vg-data kc_vg-swap kc_it kc_ik kc_re; d
 
 LOOPS=()
 RP=""
+CAPDIR=""
 close_lvm() {   # the volume group on kc_pv with what is mounted from it, and kc_pv
     local b
     for b in "$W"/bind*; do [ -d "$b" ] && umount "$b" 2>/dev/null; done
@@ -146,6 +156,7 @@ cleanup() {
     dmsetup remove kc_null 2>/dev/null
     dmsetup remove No 2>/dev/null
     for l in "${LOOPS[@]}"; do losetup -d "$l" 2>/dev/null; done
+    [ -z "$CAPDIR" ] || rm -rf "$CAPDIR"
     rm -rf "$W"
 }
 trap cleanup EXIT
@@ -356,6 +367,66 @@ if [ "$rcg" = 3 ]; then
     echo "PASS   a mapped device that is not there is named as such by the kernel, and not as a table that cannot be read"
 else
     echo "FAIL   the table of a mapped device that is not there: status $rcg, $(cat "$W/gone.txt")"; PASS=0
+fi
+
+# The program as a user who is not root. The kernel asks a process for capabilities and not
+# for its user: CAP_SYS_ADMIN for the tables, CAP_SYS_RAWIO for /proc/kcore, and to read a
+# device or a file that belongs to root, CAP_DAC_READ_SEARCH. A copy of the program is given
+# them as capabilities of its file, in a directory that a user without rights reaches, since
+# the kernel starts a file before it has them, and on a file system that is not mounted
+# nosuid, which would have the kernel pass them over (get_file_caps in security/commoncap.c).
+# The user is 65534, "nobody", and its folders are its own.
+asuser() { setpriv --reuid 65534 --regid 65534 --clear-groups "$@"; }
+capuser() {
+    local d c n rc
+    d=$(mktemp -d /var/tmp/kc-cap.XXXXXX) || { echo "no directory in /var/tmp"; return; }
+    CAPDIR=$d
+    chmod 755 "$d" && mkdir "$d/none" "$d/full" "$d/part" && chown 65534:65534 "$d/none" "$d/full" "$d/part" &&
+        cp "$KEEP" "$d/keep" && chmod 755 "$d/keep" || { echo "the copy of the program in $d"; return; }
+    # no capability: nothing is begun
+    asuser "$d/keep" -d "$d/none" > "$d/none.txt" 2>&1; rc=$?
+    [ "$rc" = 1 ] && grep -q '^keep: needs the capability CAP_SYS_ADMIN, which this user does not have here: ' "$d/none.txt" && [ -z "$(ls "$d/none")" ] ||
+        { echo "without a capability: status $rc, or something was written"; cat "$d/none.txt"; }
+    # the four of a run: what root gets
+    setcap cap_sys_admin,cap_sys_rawio,cap_dac_read_search,cap_ipc_lock+ep "$d/keep" || { echo "setcap on the copy of the program failed"; return; }
+    asuser "$d/keep" -d "$d/full" > "$d/full.txt" 2>&1; rc=$?
+    c=$(ls -d "$d"/full/triage_* 2>/dev/null | tail -n 1)
+    [ "$rc" = 0 ] || echo "with the four capabilities: status $rc"
+    tr -s '\n ' '  ' < "$d/full.txt" | grep -q ' run as user 65534, with CAP_SYS_ADMIN, CAP_SYS_RAWIO, CAP_DAC_READ_SEARCH and CAP_IPC_LOCK ' ||
+        echo "the screen does not name the user and the four capabilities"
+    # the bits 2, 14, 17 and 21
+    grep -q '^  "uid": 65534,$' "$c/verdict.json" 2>/dev/null && grep -q '^  "capabilities": "0000000000224004",$' "$c/verdict.json" ||
+        echo "verdict.json does not name the user and the capabilities"
+    ! grep -q 'is not locked\|could not be locked' "$d/full.txt" || echo "the memory is not locked, with CAP_IPC_LOCK"
+    for n in kc_l2 kc_l1 No kc_null; do
+        [ "$(cfield "$c" "$n" verdict)" = "$(cfield "$O" "$n" verdict)" ] && [ "$(cfield "$c" "$n" route)" = "$(cfield "$O" "$n" route)" ] ||
+            echo "$n: \"$(cfield "$c" "$n" verdict)\", and as root \"$(cfield "$O" "$n" verdict)\""
+    done
+    for n in kc_l2 kc_l1 No; do cmp -s "$c/keys/$n.vk" "$n.vk" || echo "the key of $n is not the key it was made from"; done
+    for n in kc_l2 kc_l1; do cmp -s "$c/headers/$n.hdr" "$O/headers/$n.hdr" || echo "the copy of the header of $n is not that of the run as root"; done
+    [ -z "$(find "$c" ! -user 65534 2>/dev/null)" ] && [ -z "$(find "$c" -perm /077 2>/dev/null)" ] || echo "a file of the run is not that user's alone"
+    (cd "$c" 2>/dev/null && sha256sum -c --quiet manifest.sha256 >/dev/null 2>&1) || echo "the manifest does not verify"
+    # without CAP_SYS_RAWIO, and without CAP_IPC_LOCK: the key of the table, and no search of memory
+    setcap cap_sys_admin,cap_dac_read_search+ep "$d/keep" || { echo "setcap on the copy of the program failed"; return; }
+    asuser "$d/keep" -d "$d/part" > "$d/part.txt" 2>&1; rc=$?
+    c=$(ls -d "$d"/part/triage_* 2>/dev/null | tail -n 1)
+    [ "$rc" = 0 ] || echo "without CAP_SYS_RAWIO: status $rc"
+    tr -s '\n ' '  ' < "$d/part.txt" | grep -q ' run as user 65534, with CAP_SYS_ADMIN and CAP_DAC_READ_SEARCH, without CAP_SYS_RAWIO and CAP_IPC_LOCK ' ||
+        echo "the screen does not name the capabilities that are missing"
+    [ "$(cfield "$c" kc_l1 verdict)" = "captured and proven" ] && cmp -s "$c/keys/kc_l1.vk" kc_l1.vk || echo "without CAP_SYS_RAWIO the key of kc_l1 is not kept and proven"
+    [ "$(cfield "$c" kc_l2 verdict)" = "live copy only" ] &&
+        [ "$(cfield "$c" kc_l2 note)" = "the kernel refused the read of /proc/kcore, which it opens for a process with CAP_SYS_RAWIO" ] && [ ! -e "$c/keys/kc_l2.vk" ] ||
+        echo "without CAP_SYS_RAWIO kc_l2 is \"$(cfield "$c" kc_l2 verdict)\", $(cfield "$c" kc_l2 note)"
+    (cd "$c" 2>/dev/null && sha256sum -c --quiet manifest.sha256 >/dev/null 2>&1) || echo "the manifest of the run without CAP_SYS_RAWIO does not verify"
+}
+if command -v setcap > /dev/null && command -v setpriv > /dev/null; then
+    if capuser > "$W/capuser.txt" 2>&1 && [ ! -s "$W/capuser.txt" ]; then
+        echo "PASS   a user who is not root, with the capabilities on the file of the program: with CAP_SYS_ADMIN, CAP_SYS_RAWIO, CAP_DAC_READ_SEARCH and CAP_IPC_LOCK the verdicts, the keys and the header backups of the run as root, in files of that user. Without CAP_SYS_RAWIO the key of kc_l1 is proven and kc_l2 is live copy only. Without a capability nothing is begun"
+    else
+        echo "FAIL   a user who is not root, with the capabilities on the file of the program"; sed 's/^/       /' "$W/capuser.txt" "$CAPDIR"/full.txt "$CAPDIR"/part.txt 2>/dev/null; PASS=0
+    fi
+else
+    echo "SKIP   no setcap or no setpriv, the program is not run as a user with capabilities"
 fi
 
 # A run that is asked to end while it searches the memory. The list of the schedules is made

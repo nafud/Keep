@@ -61,8 +61,9 @@
 #              as far as they go
 #   system     the mount that holds a path, what a volume carries by a tree like /sys with
 #              logical volumes on it, the file systems that encrypt by themselves, the
-#              lockdown mode, the variable SecureBoot, the name of the system and the names of
-#              a host or a mapping for the screen and for a file, each on files written here
+#              lockdown mode, the variable SecureBoot, the name of the system, the capabilities
+#              of a process and the names of a host or a mapping for the screen and for a
+#              file, each on files written here
 #   headers    LUKS1 and LUKS2 headers that cryptsetup makes from keys drawn here: the copy of
 #              the header must equal the file of "cryptsetup luksHeaderBackup" byte for byte,
 #              and a key must be proven exactly where "cryptsetup open --test-passphrase"
@@ -426,13 +427,25 @@ options() {
     [ "$rc" = 1 ] || { echo "a file as the destination: status $rc"; r=1; }
     said ' is not a directory$' "a file as the destination"
     [ "$(ls "$T/opt/out" | wc -l)" = 1 ] || { echo "a run that could not start wrote something"; r=1; }
+    # The running system is for a process with CAP_SYS_ADMIN, whoever its user is: without the
+    # capability nothing is begun and nothing written. A user of a workstation has none, and
+    # root is started here without it (setpriv of util-linux takes it out of the bounding
+    # set). With the capability a run would examine this machine, which is for a guest
+    # (compat-check.sh).
     if [ "$(id -u)" != 0 ]; then
         start "$k"; rc=$?
-        [ "$rc" = 1 ] || { echo "the running system without root: status $rc"; r=1; }
-        said '^keep: must run as root (sudo)$' "the running system without root"
+        [ "$rc" = 1 ] || { echo "the running system without CAP_SYS_ADMIN: status $rc"; r=1; }
+        said '^keep: needs the capability CAP_SYS_ADMIN, which this user does not have here: ' "the running system without CAP_SYS_ADMIN"
         start "$k" -m -f raw -d out; rc=$?
-        [ "$rc" = 1 ] || { echo "a memory image without root: status $rc"; r=1; }
-        said '^keep: must run as root (sudo)$' "a memory image without root"
+        [ "$rc" = 1 ] || { echo "a memory image without CAP_SYS_ADMIN: status $rc"; r=1; }
+        said '^keep: needs the capability CAP_SYS_ADMIN, which this user does not have here: ' "a memory image without CAP_SYS_ADMIN"
+    elif have setpriv; then
+        ( cd "$T/opt" && setpriv --bounding-set -sys_admin --inh-caps -sys_admin "$k" -d out > "$T/opt.txt" 2>&1 < /dev/null ); rc=$?
+        [ "$rc" = 1 ] || { echo "root without CAP_SYS_ADMIN: status $rc"; r=1; }
+        said '^keep: needs the capability CAP_SYS_ADMIN, which root does not have here: ' "root without CAP_SYS_ADMIN"
+    fi
+    [ "$(ls "$T/opt/out" | wc -l)" = 1 ] || { echo "a run without CAP_SYS_ADMIN wrote something"; r=1; }
+    if [ "$(id -u)" != 0 ]; then
         chmod 500 "$T/opt/out"
         start "$k" -s fx.lime -d out; rc=$?
         chmod 700 "$T/opt/out"
@@ -1207,7 +1220,7 @@ elif part == "streams":
 
 elif part == "refused":
     good = core(segs, mem)
-    refused("a reader that is not root sees no addresses", "00000000-00000000 : System RAM\n00000000-00000000 : Reserved\n", good, "not root")
+    refused("a reader without CAP_SYS_ADMIN sees no addresses", "00000000-00000000 : System RAM\n00000000-00000000 : Reserved\n", good, "without CAP_SYS_ADMIN")
     refused("no RAM range", "00000000-00000fff : Reserved\n  00001000-0009efff : System RAM\n", good, "no RAM range")
     refused("an empty text", "", good, "no RAM range")
     refused("a range that ends before it begins", "00100000-000fffff : System RAM\n", good, "ends before it begins")
@@ -1370,6 +1383,11 @@ EOF
 printf '/dev/sda2 / ext4 rw 0 0\n' > "$T/sys/mounts-plain"
 printf 'none [integrity] confidentiality\n' > "$T/sys/lockdown"
 printf 'MemFree:         1000 kB\nMemTotal:       16473800 kB\nMemAvailable:   15000000 kB\n' > "$T/sys/meminfo"
+# /proc/self/status as the kernel writes it (render_cap_t in fs/proc/array.c), for a process with
+# CAP_DAC_READ_SEARCH, CAP_IPC_LOCK, CAP_SYS_RAWIO and CAP_SYS_ADMIN, the bits 2, 14, 17 and 21
+printf 'Name:\tkeep\nCapInh:\t0000000000000000\nCapPrm:\t0000000000224004\nCapEff:\t0000000000224004\nCapBnd:\t000001ffffffffff\n' > "$T/sys/status"
+printf 'XCapEff:\t0000000000224004\nCapEff:\t00000000002240zz\n' > "$T/sys/status-bad"
+printf 'CapEff:\t00000000000224004\n' > "$T/sys/status-long"
 # a variable of efivarfs: four bytes of attributes, then the value
 printf '\006\000\000\000\001' > "$T/sys/efi/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c"
 printf 'NAME="Test"\nPRETTY_NAME="Test Linux 1 (One)"\nID=test\n' > "$T/sys/os-release"
@@ -1425,6 +1443,14 @@ system_parts() {
     expect "the name of the system"         "[Test Linux 1 (One)]"                          "$u" os-name "$T/sys/os-release" "$T/sys/missing"
     expect "the second os-release"          "[Test Linux 1 (One)]"                          "$u" os-name "$T/sys/missing" "$T/sys/os-release"
     expect "no os-release"                  "[]"                                            "$u" os-name "$T/sys/missing" "$T/sys/missing"
+    # the capabilities, against what this shell reads in the same file of its own process: a
+    # program that is started from here has those of the shell
+    expect "the capabilities of a process"  "[0000000000224004]"                            "$u" capabilities "$T/sys/status"
+    expect "those of this process"          "[$(sed -n 's/^CapEff:[[:space:]]*//p' /proc/self/status)]" "$u" capabilities /proc/self/status
+    expect "no line CapEff"                 "[unknown]"                                     "$u" capabilities "$T/sys/os-release"
+    expect "a line CapEff that is no number" "[unknown]"                                    "$u" capabilities "$T/sys/status-bad"
+    expect "a number of seventeen digits"   "[unknown]"                                     "$u" capabilities "$T/sys/status-long"
+    expect "no status file"                 "[unknown]"                                     "$u" capabilities "$T/sys/missing"
     expect "the memory of the machine"      "[16473800]"                                    "$u" memory "$T/sys/meminfo"
     expect "no line MemTotal"               "[unknown]"                                     "$u" memory "$T/sys/os-release"
     expect "no meminfo"                     "[unknown]"                                     "$u" memory "$T/sys/missing"
@@ -1462,7 +1488,7 @@ frugal() {
     return $r
 }
 for u in "${UNITS[@]}"; do
-    check "system: ${u##*/} reads mounts, lockdown, SecureBoot and os-release, and makes names safe" system_parts "$u"
+    check "system: ${u##*/} reads mounts, lockdown, SecureBoot, os-release and the capabilities, and makes names safe" system_parts "$u"
     check "system: ${u##*/} reads a text and metadata into the memory they need, and takes a write that failed for one after a flush that did not" frugal "$u"
 done
 

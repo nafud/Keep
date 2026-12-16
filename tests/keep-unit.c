@@ -26,6 +26,8 @@
  *   keep-unit lockdown FILE                     the lockdown mode of that file
  *   keep-unit secure-boot DIR                   the value of the variable SecureBoot in DIR
  *   keep-unit os-name FILE FILE                 PRETTY_NAME of the first file that can be read
+ *   keep-unit capabilities FILE                 the effective capabilities that FILE states, a
+ *                                               text like /proc/self/status, as 16 digits
  *   keep-unit names NAME                        NAME for the screen and as a file name
  *   keep-unit line LABEL TEXT                   LABEL and TEXT as a line of the screen of a run,
  *                                               broken where it is longer than the screen is wide
@@ -931,6 +933,14 @@ int main(int argc, char **argv)
 
         sys_os_name(argv[2], argv[3], name, sizeof name);
         return cmd_text(strdup(name));
+    }
+    if (argc == 3 && !strcmp(argv[1], "capabilities")) {
+        uint64_t caps;
+
+        if (sys_capabilities(argv[2], &caps))
+            return cmd_text(strdup("unknown"));
+        printf("[%016llx]\n", (unsigned long long)caps);
+        return 0;
     }
     if (argc == 3 && !strcmp(argv[1], "memory")) {
         unsigned long long kib;
