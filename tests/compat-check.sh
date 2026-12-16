@@ -50,8 +50,10 @@
 #             run as root, in files of that user, and name its user and its capabilities.
 #             Without CAP_SYS_RAWIO it must keep and prove the key of the table and name the
 #             volume with its key in the keyring as "live copy only", with the capability as
-#             the reason. Without any it must begin nothing (where the guest has setcap and
-#             setpriv)
+#             the reason. With CAP_SYS_ADMIN alone it may not open the control device of
+#             device-mapper, a file of root, and must name the list of the mapped devices as
+#             failed, with status 1. Without any it must begin nothing (where the guest has
+#             setcap and setpriv)
 #   a preflight, "keep -p": it must write nothing, into the destination or into the page
 #             cache of a device with a header, name for each volume the verdict that the
 #             main run gave it as the one that is expected, and the size of each header
@@ -106,6 +108,9 @@
 #             itself accepts neither key alone for such a header
 #   every screen and every report of the check: none may hold an escape byte, or a line of
 #             more than 80 columns without a word that needs them
+# Behind the line of the result it prints seven screens as they were: the main run, the two
+# preflights, the user without CAP_SYS_RAWIO, and the runs on LVM, with integrity and on the
+# volume in re-encryption, each where that part ran.
 # With KEEP_SAN=/path/to/keep-san in the environment, that build of the program with the
 # sanitizers of the compiler is run at the same places as well and must end with status 0,
 # which it does not where a sanitizer finds a fault.
@@ -361,7 +366,7 @@ echo "cryptsetup:  $(cryptsetup --version | head -n 1)"
 echo "dmsetup:     $(dmsetup --version 2>/dev/null | head -n 1 | tr -s ' ')"
 echo "key option:  $VK"
 echo "lockdown:    $(cat /sys/kernel/security/lockdown 2>/dev/null || echo 'no lockdown file')"
-echo "AES-NI:      $(grep -q -w aes /proc/cpuinfo && echo yes || echo no)"
+echo "machine:     $(uname -m), AES instructions: $(grep -q -w aes /proc/cpuinfo && echo yes || echo no)"
 echo "XTS driver:  $(awk '$1=="name" && $3=="xts(aes)" {f=1} f && $1=="driver" {print $3; exit}' /proc/crypto)"
 echo "tool:        $("$KEEP" -V)"
 echo
@@ -471,12 +476,24 @@ capuser() {
     pblock "$d/pre.txt" kc_l2 | grep -q ' expected live copy only, the kernel refused the read of /proc/kcore, which it opens for a process with CAP_SYS_RAWIO ' ||
         echo "the preflight without CAP_SYS_RAWIO does not expect live copy only for kc_l2"
     pblock "$d/pre.txt" kc_l1 | grep -q ' expected captured and proven, ' || echo "the preflight without CAP_SYS_RAWIO does not expect the key of kc_l1"
+    # CAP_SYS_ADMIN alone: the control device of device-mapper is a file of root, which this
+    # user may not open, so the run begins and names the list of the mapped devices as failed
+    setcap cap_sys_admin+ep "$d/keep" || { echo "setcap on the copy of the program failed"; return; }
+    mkdir "$d/admin" && chown 65534:65534 "$d/admin"
+    asuser "$d/keep" -d "$d/admin" > "$d/admin.txt" 2>&1; rc=$?
+    c=$(ls -d "$d"/admin/triage_* 2>/dev/null | tail -n 1)
+    [ "$rc" = 1 ] && tr -s '\n ' '  ' < "$d/admin.txt" | grep -q ' volumes FAILED the mapped devices cannot be listed: /dev/mapper/control: Permission denied ' ||
+        echo "with CAP_SYS_ADMIN alone: status $rc, or no line that the mapped devices cannot be listed"
+    tr -s '\n ' '  ' < "$d/admin.txt" | grep -q ' run as user 65534, with CAP_SYS_ADMIN, without CAP_SYS_RAWIO, CAP_DAC_READ_SEARCH and CAP_IPC_LOCK ' ||
+        echo "with CAP_SYS_ADMIN alone the screen does not name the capabilities that are missing"
+    [ -z "$(ls "$c/keys" 2>/dev/null)" ] && (cd "$c" 2>/dev/null && sha256sum -c --quiet manifest.sha256 >/dev/null 2>&1) ||
+        echo "with CAP_SYS_ADMIN alone: a key, or a manifest that does not verify"
 }
 if command -v setcap > /dev/null && command -v setpriv > /dev/null; then
     if capuser > "$W/capuser.txt" 2>&1 && [ ! -s "$W/capuser.txt" ]; then
-        echo "PASS   a user who is not root, with the capabilities on the file of the program: with CAP_SYS_ADMIN, CAP_SYS_RAWIO, CAP_DAC_READ_SEARCH and CAP_IPC_LOCK the verdicts, the keys and the header backups of the run as root, in files of that user. Without CAP_SYS_RAWIO the key of kc_l1 is proven and kc_l2 is live copy only, which its preflight expects. Without a capability nothing is begun"
+        echo "PASS   a user who is not root, with the capabilities on the file of the program: with CAP_SYS_ADMIN, CAP_SYS_RAWIO, CAP_DAC_READ_SEARCH and CAP_IPC_LOCK the verdicts, the keys and the header backups of the run as root, in files of that user. Without CAP_SYS_RAWIO the key of kc_l1 is proven and kc_l2 is live copy only, which its preflight expects. With CAP_SYS_ADMIN alone the mapped devices cannot be listed, and the run says so with status 1. Without a capability nothing is begun"
     else
-        echo "FAIL   a user who is not root, with the capabilities on the file of the program"; sed 's/^/       /' "$W/capuser.txt" "$CAPDIR"/full.txt "$CAPDIR"/part.txt "$CAPDIR"/pre.txt 2>/dev/null; PASS=0
+        echo "FAIL   a user who is not root, with the capabilities on the file of the program"; sed 's/^/       /' "$W/capuser.txt" "$CAPDIR"/full.txt "$CAPDIR"/part.txt "$CAPDIR"/pre.txt "$CAPDIR"/admin.txt 2>/dev/null; PASS=0
     fi
 else
     echo "SKIP   no setcap or no setpriv, the program is not run as a user with capabilities"
@@ -826,8 +843,9 @@ if command -v vgcreate >/dev/null && command -v mkfs.ext4 >/dev/null; then
         grep -q '"name": "kc_vg-data"' "$L/verdict.json" 2>/dev/null && ok=0
         # what the volume carries is named: the logical volume and where it is mounted
         use=$(cfield "$L" kc_pv in_use)
-        case $use in *"kc_vg-data at $W/lvm,"*) ;; *) ok=0 ;; esac
-        [ "$(grep -o 'kc_vg-data at ' <<<"$use" | wc -l)" = 8 ] || ok=0
+        # the logical volume once, and behind it eight of the ten places it is mounted at
+        case $use in *"kc_vg-data at $W/lvm, $W/"*) ;; *) ok=0 ;; esac
+        [ "$(grep -o 'kc_vg-data' <<<"$use" | wc -l)" = 1 ] && [ "$(grep -o "$W/" <<<"$use" | wc -l)" = 8 ] || ok=0
         case $use in *"kc_vg-swap as swap"*) ;; *) ok=0 ;; esac
         case $use in *" and 2 more mounts") ;; *) ok=0 ;; esac
         grep '"name": "kc_l1"' "$L/verdict.json" | grep -q '"in_use": null, ' || ok=0
@@ -988,4 +1006,18 @@ else
     echo "FAIL   the screens and reports"; sed 's/^/       /' "$W/screens.txt"; PASS=0
 fi
 echo
-if [ "$PASS" = 1 ]; then echo "RESULT: PASS"; else echo "RESULT: FAIL"; echo; echo "---- the screen of the main run"; cat "$W/dest/screen.txt"; fi
+if [ "$PASS" = 1 ]; then echo "RESULT: PASS"; else echo "RESULT: FAIL"; fi
+# Some screens as they were, for the reader of this output. A screen holds no key: it names
+# one by its length and the start of its SHA-256.
+while IFS=: read -r what f; do
+    [ -s "$f" ] || continue
+    echo; echo "---- the screen of $what"; cat "$f"
+done <<SCREENS
+the main run:$W/dest/screen.txt
+a preflight:$W/pre/screen.txt
+a preflight with -m -F:$W/pre/mem.txt
+the user 65534 without CAP_SYS_RAWIO:$CAPDIR/part.txt
+the run on LVM on LUKS:$W/lvm/c/screen.txt
+the run on LUKS2 with integrity:$W/int/screen.txt
+the run on a volume in re-encryption:$W/re/keyring/screen.txt
+SCREENS

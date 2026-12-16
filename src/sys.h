@@ -22,8 +22,9 @@ int sys_mount_of(const char *mountinfo, const char *path, struct sys_mount *m);
 void sys_mount_free(struct sys_mount *m);
 
 /* What the block device MAJOR:MINOR carries, as one line: where it and the devices that stand
-   on it, such as the logical volumes of LVM, are mounted or used as swap. Eight mounts are
-   named and further ones counted. Empty where nothing is, and NULL where it could not be
+   on it, such as the logical volumes of LVM, are mounted or used as swap: "NAME at /a, /b,
+   OTHER as swap", a device named once before its mount points. Eight mounts are named and
+   further ones counted. Empty where nothing is, and NULL where it could not be
    looked up: SYSFS does not know the device, MOUNTINFO cannot be read, or memory is short.
    The caller frees it. */
 char *sys_in_use(const char *sysfs, const char *mountinfo, const char *swaps, unsigned major, unsigned minor);

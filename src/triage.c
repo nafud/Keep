@@ -1002,8 +1002,8 @@ int triage_run(const struct triage_options *o)
     r->has_caps = !sys_capabilities("/proc/self/status", &r->caps);
     if (run_lacks(r, SYS_CAP_SYS_ADMIN))
         return run_die("needs the capability CAP_SYS_ADMIN, which %s does not have here: the kernel gives the tables of "
-                       "the mapped devices, which hold the keys, to no other process. Run it with sudo",
-                       geteuid() ? "this user" : "root");
+                       "the mapped devices, which hold the keys, to no other process%s",
+                       geteuid() ? "this user" : "root", geteuid() ? ". Run it with sudo" : "");
     if (!realpath(o->dest, dest))
         return run_die("the destination directory %s: %s", o->dest, strerror(errno));
     if (may(dest, W_OK))

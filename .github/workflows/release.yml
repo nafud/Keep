@@ -7,13 +7,16 @@
 #   - checks.yml has not ended with success for this commit,
 #   - the version is none of a release, as 2.0-rc1 is none,
 #   - the tag is there already,
-#   - the file that it builds is not, byte for byte, the file that the job build of those
+#   - a file that it builds is not, byte for byte, the file that the job build of those
 #     checks built from the same commit. The two are builds in two runs, so this is also the
-#     check that the build gives one file.
+#     check that the build gives one file. This is asked of both files: the one for x86-64,
+#     and the one for arm64, which the job arm64 builds on a runner of that architecture.
 #
-# A release has three files: keep, keep.sha256 for sha256sum -c, and musl-copyright.txt, the
-# copyright notices of musl. musl is linked into keep, and its licence asks that they go with
-# a copy.
+# A release has five files: keep, the program for x86-64, and keep-arm64, the same program
+# for arm64, each with its .sha256 for sha256sum -c, and musl-copyright.txt, the copyright
+# notices of musl. musl is linked into both, and its licence asks that they go with a copy.
+# The file for arm64 that is published is the artifact of the checks, which the job arm64
+# has compared with its own build.
 #
 # The tag is made by the release, at the commit of the run. Actions are pinned by commit, and
 # .github/dependabot.yml proposes their updates.
@@ -30,8 +33,53 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  arm64:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read     # the result and the artifact of checks.yml
+    outputs:
+      compiler: ${{ steps.tools.outputs.compiler }}
+      musl: ${{ steps.tools.outputs.musl }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The checks of this commit have passed
+        id: checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow checks.yml --commit "$GITHUB_SHA" \
+                    --status success --limit 1 --json databaseId --jq '.[].databaseId')
+          [ -n "$run" ] || { echo "checks.yml has not ended with success for $GITHUB_SHA" >&2; exit 1; }
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+      - name: Install musl
+        id: tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends musl-tools
+          echo "compiler=$(musl-gcc --version | head -n 1)" | tee -a "$GITHUB_OUTPUT"
+          echo "musl=$(dpkg-query -W -f='musl-dev ${Version}' musl-dev)" | tee -a "$GITHUB_OUTPUT"
+      - name: Build keep
+        run: make keep
+      - name: The file is static and is the one that the checks built
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECKS_RUN: ${{ steps.checks.outputs.run }}
+        run: |
+          file keep | tee /dev/stderr | grep -q 'statically linked\|static-pie linked'
+          file keep | grep -q 'aarch64'
+          ./keep -V
+          gh run download "$CHECKS_RUN" --repo "$GITHUB_REPOSITORY" --name keep-arm64 --dir "$RUNNER_TEMP/checked"
+          cmp "$RUNNER_TEMP/checked/keep-arm64" keep
+          sha256sum keep
+
   release:
     if: github.ref == 'refs/heads/main'
+    needs: arm64
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -79,12 +127,25 @@ jobs:
           gh run download "$CHECKS_RUN" --repo "$GITHUB_REPOSITORY" --name keep --dir "$RUNNER_TEMP/checked"
           cmp "$RUNNER_TEMP/checked/keep" keep
           sha256sum keep | tee keep.sha256
+      # The job arm64 has built this file once more and found it the same, byte for byte.
+      - name: The file for arm64, as the checks built it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECKS_RUN: ${{ steps.checks.outputs.run }}
+        run: |
+          gh run download "$CHECKS_RUN" --repo "$GITHUB_REPOSITORY" --name keep-arm64 --dir "$RUNNER_TEMP/arm64"
+          cp "$RUNNER_TEMP/arm64/keep-arm64" keep-arm64
+          file keep-arm64 | tee /dev/stderr | grep 'aarch64' | grep -q 'statically linked\|static-pie linked'
+          sha256sum keep-arm64 | tee keep-arm64.sha256
+          cmp keep-arm64.sha256 "$RUNNER_TEMP/arm64/keep-arm64.sha256"
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
           CHECKS_RUN: ${{ steps.checks.outputs.run }}
           VERSION: ${{ steps.version.outputs.version }}
           TAG: ${{ steps.version.outputs.tag }}
+          ARM64_COMPILER: ${{ needs.arm64.outputs.compiler }}
+          ARM64_MUSL: ${{ needs.arm64.outputs.musl }}
         run: |
           cp /usr/share/doc/musl-dev/copyright musl-copyright.txt
           grep -q 'Permission is hereby granted' musl-copyright.txt
@@ -95,12 +156,17 @@ jobs:
               echo '|---|---|'
               echo '| `keep` | The program: one static file for Linux on x86-64 |'
               echo '| `keep.sha256` | Its SHA-256, for `sha256sum -c keep.sha256` |'
+              echo '| `keep-arm64` | The same program for Linux on arm64 |'
+              echo '| `keep-arm64.sha256` | Its SHA-256, for `sha256sum -c keep-arm64.sha256` |'
               echo '| `musl-copyright.txt` | The copyright notices of musl, the C library that is linked into the file |'
               echo
               echo "SHA-256 of \`keep\`: \`$(cut -d ' ' -f 1 keep.sha256)\`"
               echo
-              echo "Built on the runner image \`ubuntu-24.04\` with \`$(musl-gcc --version | head -n 1)\` and"
-              echo "\`$(dpkg-query -W -f='musl-dev ${Version}' musl-dev)\`. The file is, byte for byte, the one that"
+              echo "SHA-256 of \`keep-arm64\`: \`$(cut -d ' ' -f 1 keep-arm64.sha256)\`"
+              echo
+              echo "\`keep\` is built on the runner image \`ubuntu-24.04\` with \`$(musl-gcc --version | head -n 1)\` and"
+              echo "\`$(dpkg-query -W -f='musl-dev ${Version}' musl-dev)\`, and \`keep-arm64\` on \`ubuntu-24.04-arm\` with"
+              echo "\`$ARM64_COMPILER\` and \`$ARM64_MUSL\`. Each file is, byte for byte, the one that"
               echo "[the checks of this commit]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$CHECKS_RUN)"
               echo "built in a run of their own."
               echo
@@ -109,4 +175,4 @@ jobs:
           } > notes.md
           cat notes.md
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title "Keep $VERSION" --notes-file notes.md keep keep.sha256 musl-copyright.txt
+              --title "Keep $VERSION" --notes-file notes.md keep keep.sha256 keep-arm64 keep-arm64.sha256 musl-copyright.txt

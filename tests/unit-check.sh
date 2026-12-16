@@ -62,7 +62,8 @@
 #              read that is ended before the end of the memory leaves files that are whole
 #              as far as they go
 #   system     the mount that holds a path, what a volume carries by a tree like /sys with
-#              logical volumes on it, the file systems that encrypt by themselves, the
+#              logical volumes on it, one of them mounted at nine places, which is named
+#              once, the file systems that encrypt by themselves, the
 #              lockdown mode, the variable SecureBoot, the name of the system, the capabilities
 #              of a process and the names of a host or a mapping for the screen and for a
 #              file, each on files written here
@@ -84,6 +85,18 @@
 #              LUKS2 header inside other bytes, as the memory of a machine can, must give
 #              both keys with no file at all, each copy once, and not for a header that is
 #              among the files
+#   pairs      the two schedules of an XTS key, laid by the fixture as each structure of the
+#              kernel has them, on x86-64 and on arm64: the program must find the pair of
+#              each layout at the addresses of the fixture and no other, and the search of a
+#              dump must prove the key of a header at its first attempt from each, as
+#              vkverify.py does
+#   tokens     the tokens of a LUKS2 header: those that cryptsetup imported, against its
+#              luksDump, against vkverify.py and, where the plugin of systemd for a TPM is
+#              installed, against what that says of a token systemd-tpm2. Metadata that are
+#              written here with the tokens of systemd, clevis and cryptsetup and with
+#              members that are no token, against what is written out for them, and with
+#              bytes changed against vkverify.py. On the screen and in the report of the
+#              search of a dump, with none where no header states them
 #   a run      that is disturbed or asked to end: its screen goes away and its terminal hangs
 #              up, its shell has a limit of the size of a file, and it is sent SIGINT and
 #              SIGTERM while it makes its attempts. It must come to its end, with its
@@ -438,7 +451,7 @@ options() {
     if [ "$(id -u)" != 0 ]; then
         start "$k"; rc=$?
         [ "$rc" = 1 ] || { echo "the running system without CAP_SYS_ADMIN: status $rc"; r=1; }
-        said '^keep: needs the capability CAP_SYS_ADMIN, which this user does not have here: ' "the running system without CAP_SYS_ADMIN"
+        said '^keep: needs the capability CAP_SYS_ADMIN, which this user does not have here: .* process\. Run it with sudo$' "the running system without CAP_SYS_ADMIN"
         start "$k" -m -f raw -d out; rc=$?
         [ "$rc" = 1 ] || { echo "a memory image without CAP_SYS_ADMIN: status $rc"; r=1; }
         said '^keep: needs the capability CAP_SYS_ADMIN, which this user does not have here: ' "a memory image without CAP_SYS_ADMIN"
@@ -448,7 +461,7 @@ options() {
     elif have setpriv; then
         ( cd "$T/opt" && setpriv --bounding-set -sys_admin --inh-caps -sys_admin "$k" -d out > "$T/opt.txt" 2>&1 < /dev/null ); rc=$?
         [ "$rc" = 1 ] || { echo "root without CAP_SYS_ADMIN: status $rc"; r=1; }
-        said '^keep: needs the capability CAP_SYS_ADMIN, which root does not have here: ' "root without CAP_SYS_ADMIN"
+        said '^keep: needs the capability CAP_SYS_ADMIN, which root does not have here: .* to no other process$' "root without CAP_SYS_ADMIN"
     fi
     [ "$(ls "$T/opt/out" | wc -l)" = 1 ] || { echo "a run without CAP_SYS_ADMIN wrote something"; r=1; }
     # A preflight looks and writes nothing, so root may make one of this machine: the card
@@ -1433,6 +1446,11 @@ cat > "$T/sys/mountinfo-lvm" <<'EOF'
 25 22 253:11 / /data/inner\040one rw - ext4 /dev/mapper/on-data rw
 26 22 8:1 / /boot rw - ext4 /dev/sda1 rw
 EOF
+# one logical volume at nine places and one at one: a device is named once, before its mount
+# points, and eight mounts are named
+{ echo '22 1 253:2 / / rw - ext4 /dev/mapper/vg-root rw'
+  for i in 1 2 3 4 5 6 7 8 9; do echo "$((22 + i)) 22 253:9 / /home$i rw - ext4 /dev/mapper/vg-home rw"; done; } > "$T/sys/mountinfo-many"
+printf 'Filename\tType\tSize\tUsed\tPriority\n' > "$T/sys/swaps-none"
 system_parts() {
     local u=$1 r=0
     # expect WHAT WANTED COMMAND... : the output of the command must be the wanted line
@@ -1450,6 +1468,8 @@ system_parts() {
     expect "what a volume carries"          "[vg-data at /data, on-data at /data/inner one, vg-root at /, vg-home at /home]" \
         "$u" in-use "$T/sys/tree" "$T/sys/mountinfo-lvm" /dev/null 253 0
     expect "what a logical volume carries"  "[vg-home at /home]"                            "$u" in-use "$T/sys/tree" "$T/sys/mountinfo-lvm" /dev/null 253 9
+    expect "a device at several places"     "[vg-root at /, vg-home at /home1, /home2, /home3, /home4, /home5, /home6, /home7 and 2 more mounts]" \
+        "$u" in-use "$T/sys/tree" "$T/sys/mountinfo-many" "$T/sys/swaps-none" 253 0
     expect "a device that /sys does not know" "[unknown]"                                   "$u" in-use "$T/sys/tree" "$T/sys/mountinfo-lvm" /dev/null 8 1
     expect "a mount table that is not there" "[unknown]"                                    "$u" in-use "$T/sys/tree" "$T/sys/missing" /dev/null 253 9
     expect "no file of the swap spaces"     "[vg-home at /home]"                            "$u" in-use "$T/sys/tree" "$T/sys/mountinfo-lvm" "$T/sys/missing" 253 9

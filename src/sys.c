@@ -242,6 +242,7 @@ char *sys_in_use(const char *sysfs, const char *mountinfo, const char *swaps, un
     list = st.v;
     for (i = 0; i < st.n; i++) {
         char *copy, *line, *save = NULL;
+        int named = 0;                  /* the device is named before the first of its mounts */
 
         if (mounts && (copy = strdup(mounts))) {
             for (line = strtok_r(copy, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
@@ -258,8 +259,13 @@ char *sys_in_use(const char *sysfs, const char *mountinfo, const char *swaps, un
                     continue;
                 if (mmajor != list[i].major || mminor != list[i].minor)
                     continue;
-                if (++count <= MOUNTS_NAMED)
+                if (++count > MOUNTS_NAMED)
+                    continue;
+                if (named)
+                    str_addf(&out, ", %s", ml.point);
+                else
                     str_addf(&out, "%s%s at %s", out.len ? ", " : "", list[i].name, ml.point);
+                named = 1;
             }
             free(copy);
         }

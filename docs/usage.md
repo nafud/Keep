@@ -1,11 +1,11 @@
 # Usage
 
 ```text
-sudo ./keep [-n] [-d DIR] [-b N] [-m [-f FORMAT | -F]]
+sudo ./keep [-p] [-n] [-d DIR] [-b N] [-m [-f FORMAT | -F]]
 ./keep -s DUMP [-n] [-d DIR] [FILE...]
 ```
 
-The first form runs on the examined system. It takes the keys of the open volumes and, with `-m`, a memory image as well. The second form needs no root and searches a memory dump for those keys. Keep asks no question and starts no other program. It runs on x86-64 Linux, and [About](about.md#tested) lists the systems it was tested on.
+The first form runs on the examined system. It takes the keys of the open volumes and, with `-m`, a memory image as well. With `-p` it only looks and writes nothing. The second form needs no root and searches a memory dump for those keys. Keep asks no question and starts no other program. It runs on Linux on x86-64 and arm64, and [About](about.md#tested) lists the systems it was tested on.
 
 ## On scene { #keys }
 
@@ -66,9 +66,43 @@ finished 2026-11-27T09:17:03Z, 21 s
 keep: every file of this run is flushed to the destination</code></pre></div>
 
 - **No key is printed.** A key is named by its file, its length and the first 16 digits of its SHA-256.
-- **`in use`** shows where the volume is mounted or used as swap, which is what a copy of the mounted files would have to cover. Tails mounts each place twice, so the line is long here.
+- **`in use`** shows where the volume is mounted or used as swap, which is what a copy of the mounted files would have to cover. Tails mounts each place twice, so the line is long here. The screen is from release 2.0, which named the volume before each place. From 2.1 on a volume is named once, with its places behind it.
+- **`token N`** is a line for each token of a LUKS2 header. A token lets a TPM, a security key, a smart card or a recovery key open the volume. The line `token 0  systemd-tpm2, keyslot 1, PCR 7, no PIN` says that the volume opens by itself on this machine for as long as PCR 7 keeps its value. The volume key that Keep preserves does not depend on the TPM. The volume above has no token.
+- **`run as`** names the user and the capabilities of a run that is not started by root with all of them.
 - **`verdict`** is the last line of each volume and states what was achieved for its key.
 - **Ctrl-C** ends a run in an orderly way. What is already held is kept, the report is written and the exit status is 1. A second Ctrl-C ends the run at once.
+
+## Preflight { #preflight }
+
+```bash
+sudo ./keep -p -m -d /media/evidence
+```
+
+With `-p` Keep says what a run with the same options is expected to meet, and writes nothing. It prints the facts of the system, the user and the capabilities it runs with, and each open volume with the verdict that a run is expected to give. It names the size of each header backup and, with `-m`, the room that each image format takes. The last line is `preflight: nothing was written`.
+
+No key is taken and no memory is searched. Each header is read from its device, as a run reads it, and `/proc/kcore` is opened and closed. For a key in the kernel keyring the preflight expects <span class="reached">captured and proven</span> where the search of memory finds its schedules, which only the run itself can tell.
+
+## Without sudo { #capabilities }
+
+```bash
+sudo setcap cap_sys_admin,cap_sys_rawio,cap_dac_read_search,cap_ipc_lock+ep keep
+```
+
+The kernel asks a run for capabilities and not for a user. `sudo` gives all of them. A file that was given them beforehand, as above, can be started by a user who is not root.
+
+| Capability | Needed for | Without it |
+|---|---|---|
+| `CAP_SYS_ADMIN` | The tables of the mapped devices, which hold the keys. | Keep does not start. |
+| `CAP_SYS_RAWIO` | `/proc/kcore`, for the search of memory and for the image. | A key in the table is still taken. A key in the keyring gets <span class="not">live copy only</span>, and no image is taken. |
+| `CAP_DAC_READ_SEARCH` | The files that only root may read, which are the control device of device-mapper, the devices with the headers and `/proc/kcore`. | The volumes cannot be listed. |
+| `CAP_IPC_LOCK` | The lock of the memory of the process, so that no key reaches the swap space. | A note says that the memory is not locked. |
+
+This prepares a medium and is no way around a missing root, so four points are worth weighing.
+
+- **Root sets them.** Giving a file capabilities needs root on the machine where it is done.
+- **`CAP_SYS_ADMIN` is close to root.** Every user who may start the file gets it through the file.
+- **`nosuid`.** The kernel passes the capabilities of a file over on a file system mounted `nosuid`, as removable media often are.
+- **FAT and exFAT.** These cannot hold the capabilities of a file.
 
 ## Verdicts { #verdicts }
 
@@ -78,7 +112,7 @@ keep: every file of this run is flushed to the destination</code></pre></div>
 | <span class="open">captured, in use</span> | The key is read from the live table of a volume that has no header digest, such as a plain or tcrypt volume. Opening the image in the lab confirms it. |
 | <span class="open">captured, not proven</span> | A key is read, but there was no header backup or the header refused it. |
 | <span class="open">needs a memory read</span> | The key was not reached in this run. A memory image keeps the route open. |
-| <span class="not">live copy only</span> | No key route is open. The cause is a cipher other than AES behind a keyring reference, kernel lockdown in the mode `confidentiality`, or a refused read of `/proc/kcore`. Only a copy of the mounted files remains. |
+| <span class="not">live copy only</span> | No key route is open. The cause is a cipher other than AES behind a keyring reference, kernel lockdown in the mode `confidentiality`, or a refused read of `/proc/kcore`, as in a run without `CAP_SYS_RAWIO`. Only a copy of the mounted files remains. |
 | no key needed | The mapping has no key because it uses the null cipher. The device holds the data as they are. |
 
 A key counts as captured only once it is written to the destination and flushed. A volume that cryptsetup is re-encrypting has two keys. Both are proven and written as `keys/NAME.vk` and `keys/NAME-2.vk`.
@@ -191,6 +225,7 @@ Everything below `keys/` is key material, including the lists of schedules. A re
 | `-f FORMAT` | The format of the image, which is `lime` by default and can be `raw` or `avml`. |
 | `-F` | The image in every format, from one read of the memory. |
 | `-b N` | Proof attempts per key in the search of memory. By default 64. |
+| `-p` | A preflight, which says what a run with the same options is expected to meet and writes nothing. |
 | `-s DUMP` | Search this memory dump instead of the running system. |
 | `-n` | A plain screen with no colour and no progress line that is written over. A pipe gets this automatically. |
 | `-h`, `-V` | The help and the version. |

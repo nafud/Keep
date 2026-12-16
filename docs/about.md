@@ -33,9 +33,11 @@ On Tails 7.18, with Secure Boot on and the kernel in lockdown mode `integrity`, 
 
 - It lists every open dm-crypt volume of the system. This covers LUKS1 and LUKS2, including LUKS2 with integrity, a volume that cryptsetup is re-encrypting, a volume that carries LVM, and a mapping without a header. For each volume it reports what the volume carries, meaning where the volume and the devices on it are mounted or used as swap.
 - It backs up each LUKS header. The backup is byte for byte the file that `cryptsetup luksHeaderBackup` writes.
+- It names the tokens of each LUKS2 header.<sup><a href="#ref-4">[4]</a></sup> A token says whether a TPM, a security key, a smart card or a recovery key opens the volume, and for a TPM token of systemd Keep names the PCRs and whether a PIN is asked. The examiner then knows before power-off whether the volume opens by itself on this machine alone.
 - It takes each volume key from the kernel table or from memory and proves it against the header.
 - It takes the memory of the machine as a LiME image, a raw image or the compressed AVML format, together with its SHA-256.
 - It searches an existing memory dump for keys and proves them against the headers in disk images or against what the dump itself holds of a header.
+- With `-p` it says beforehand what a run is expected to meet, and writes nothing. See [Preflight](usage.md#preflight).
 - It writes its findings as `triage.txt` for a reader and as `verdict.json` for a program, with the SHA-256 of every file of the run. A terminal receives the screen in colour, using only the SGR sequences for bold and the eight basic colours, and a pipe receives plain lines.<sup><a href="#ref-16">[16]</a></sup>
 
 ## The ideas behind it { #ideas }
@@ -44,7 +46,7 @@ On Tails 7.18, with Secure Boot on and the kernel in lockdown mode `integrity`, 
 
 The kernel hands the table of a mapped device to every caller with `CAP_SYS_ADMIN`, and that table includes the key of a crypt target in hexadecimal. No flag is needed to ask for the key, and kernel lockdown does not withhold it. It is `dmsetup` that shows zeros in its place unless asked otherwise.<sup><a href="#ref-17">[17]</a> <a href="#ref-18">[18]</a></sup> Keep makes the same two requests as `dmsetup`, and they change nothing in the kernel.
 
-For LUKS1, plain and tcrypt volumes, and for LUKS2 opened with `--disable-keyring`, the table holds the key. This is the first route, and it requires nothing but root.
+For LUKS1, plain and tcrypt volumes, and for LUKS2 opened with `--disable-keyring`, the table holds the key. This is the first route, and it requires nothing but that capability, which root has.
 
 ### A key in the keyring is still in memory { #memory }
 
@@ -52,9 +54,9 @@ By default cryptsetup hands the key of a LUKS2 volume to the kernel keyring, and
 
 A schedule can be found without knowing the key, because each of its words follows from earlier words by the expansion rule. The search by Halderman and others allows for bits that have decayed.<sup><a href="#ref-5">[5]</a></sup> Keep reads the memory of a running machine, where no bit has decayed, so its test is exact. Every position is tested over the whole schedule, which is 176 bytes for AES-128 and 240 bytes for AES-256. A hit is a real schedule, although not necessarily one that belongs to a disk volume.
 
-With `aes-xts` the volume key consists of two AES keys, the data key and the tweak key. On x86-64 with the AES-NI family of drivers, the kernel keeps both schedules in one structure, with the tweak schedule first and the data schedule 496 bytes after it.<sup><a href="#ref-20">[20]</a></sup> Keep pairs the schedules by that distance. In the search of a dump it tries every other pair afterwards.
+With `aes-xts` the volume key consists of two AES keys, the data key and the tweak key. A driver of the kernel keeps both schedules in one structure, so they lie at a distance that the structure fixes.<sup><a href="#ref-20">[20]</a></sup> On x86-64 with the AES-NI family of drivers the data schedule lies 496 bytes after the tweak schedule. On arm64 it lies 488 bytes before the tweak schedule with `xts-aes-ce` and `xts-aes-neon`, and 240 bytes after it with `xts-aes-neonbs` from Linux 5.4 on. Keep pairs the schedules by these three distances. In the search of a dump it tries every other pair afterwards.
 
-The memory is read through `/proc/kcore`, which requires root and is refused under kernel lockdown in the mode `confidentiality`.<sup><a href="#ref-21">[21]</a></sup>
+The memory is read through `/proc/kcore`, which requires the capability `CAP_SYS_RAWIO` and is refused under kernel lockdown in the mode `confidentiality`.<sup><a href="#ref-21">[21]</a></sup>
 
 ### Only a proven key counts { #proof }
 
@@ -103,8 +105,9 @@ Because Keep asks cryptsetup for nothing, it takes none of its locks. On a volum
 
 ## Known limits { #limits }
 
-- Keep needs root, because the table of a volume and `/proc/kcore` are available to root alone. On Tails, root exists only if an administration password was set at the Welcome Screen. Without root, only a copy of the mounted files remains.
-- Keep runs on x86-64 only. The pairing of the XTS halves on scene assumes the layout of the AES-NI family of drivers. With another XTS implementation the run ends with <span class="open">needs a memory read</span>, and the search of the image then tries every pair.
+- Keep needs the capabilities of root. The kernel hands the table of a volume to a process with `CAP_SYS_ADMIN` and opens `/proc/kcore` for one with `CAP_SYS_RAWIO`. A user who is not root has them only where root gave them, as [Without sudo](usage.md#capabilities) describes. On Tails, root exists only if an administration password was set at the Welcome Screen. Without the capabilities, only a copy of the mounted files remains.
+- Of a token Keep names the type, the keyslots and, for a TPM token of systemd, the PCRs, a pcrlock policy and the PIN.<sup><a href="#ref-32">[32]</a></sup> What else a token holds is not read. No volume that was enrolled with a real TPM, a security key or a server was run. The checks import the text of a token with cryptsetup.
+- Keep runs on x86-64 and arm64. The pairing of the XTS halves on scene knows the three layouts named above. With another XTS implementation the run ends with <span class="open">needs a memory read</span>, and the search of the image then tries every pair. On arm64 with `xts-aes-neonbs` before Linux 5.4 the kernel keeps the data key in a bit-sliced form that is no schedule, so no search finds it. The layout of `xts-aes-neonbs` was read in the source, and no machine whose kernel chose that driver was run.
 - The memory search finds AES keys only. A volume with another cipher has no memory route.
 - Kernel lockdown in the mode `confidentiality` blocks `/proc/kcore`, and with it the memory route and every image.
 - A tcrypt volume (TrueCrypt, VeraCrypt) and a plain volume opened by cryptsetup are not verified, because no check runs one. The checks create a mapping without a header from a table line with `dmsetup`.
@@ -205,7 +208,7 @@ The pages have no scrollbar and no menu. The position is shown on the lower line
 1. <span id="ref-1"></span>E. Casey, G. Fellows, M. Geiger and G. Stellatos. [The growing impact of full disk encryption on digital forensics](https://doi.org/10.1016/j.diin.2011.09.005). Digital Investigation 8(2), 2011, pages 129 to 134.
 2. <span id="ref-2"></span>D. Brezinski and T. Killalea. [RFC 3227, Guidelines for Evidence Collection and Archiving](https://www.rfc-editor.org/rfc/rfc3227), BCP 55, 2002. The order of volatility is its section 2.1.
 3. <span id="ref-3"></span>A. Biryukov, D. Dinu, D. Khovratovich and S. Josefsson. [RFC 9106, Argon2 Memory-Hard Function for Password Hashing and Proof-of-Work Applications](https://www.rfc-editor.org/rfc/rfc9106), 2021.
-4. <span id="ref-4"></span>The cryptsetup project. [cryptsetup](https://gitlab.com/cryptsetup/cryptsetup), the sources of the releases 2.0.6, 2.3.7, 2.7.0 and 2.8.1, and the release notes of 2.4.0.
+4. <span id="ref-4"></span>The cryptsetup project. [cryptsetup](https://gitlab.com/cryptsetup/cryptsetup), the sources of the releases 2.0.6, 2.3.7, 2.4.3, 2.6.1, 2.7.0 and 2.8.1, and the release notes of 2.4.0.
 5. <span id="ref-5"></span>J. A. Halderman, S. D. Schoen, N. Heninger, W. Clarkson, W. Paul, J. A. Calandrino, A. J. Feldman, J. Appelbaum and E. W. Felten. [Lest We Remember: Cold Boot Attacks on Encryption Keys](https://www.usenix.org/conference/17th-usenix-security-symposium/lest-we-remember-cold-boot-attacks-encryption-keys). 17th USENIX Security Symposium, 2008. Section 6, Identifying Keys in Memory, and section 7, Attacking Encrypted Disks.
 6. <span id="ref-6"></span>C. Hargreaves and H. Chivers. [Recovery of Encryption Keys from Memory Using a Linear Scan](https://doi.org/10.1109/ARES.2008.109). Third International Conference on Availability, Reliability and Security (ARES), IEEE, 2008, pages 1369 to 1376.
 7. <span id="ref-7"></span>C. Maartmann-Moe, S. E. Thorkildsen and A. Årnes. [The persistence of memory: Forensic identification and extraction of cryptographic keys](https://doi.org/10.1016/j.diin.2009.06.002). Digital Investigation 6, supplement, 2009, pages S132 to S140. Proceedings of DFRWS 2009.
@@ -221,7 +224,7 @@ The pages have no scrollbar and no menu. The position is shown on the lower line
 17. <span id="ref-17"></span>The Linux kernel, read in the releases 4.18, 5.10, 6.12 and 6.18. [`drivers/md/dm-crypt.c`](https://github.com/torvalds/linux/blob/v6.12/drivers/md/dm-crypt.c) and [`drivers/md/dm-ioctl.c`](https://github.com/torvalds/linux/blob/v6.12/drivers/md/dm-ioctl.c).
 18. <span id="ref-18"></span>The LVM team. [LVM2](https://gitlab.com/lvmteam/lvm2), release 2.03.22, which holds `dmsetup` and libdevmapper.
 19. <span id="ref-19"></span>National Institute of Standards and Technology. [FIPS 197, Advanced Encryption Standard (AES)](https://doi.org/10.6028/NIST.FIPS.197-upd1), 2001, updated 2023. The key expansion is section 5.2, and its examples are appendix A.
-20. <span id="ref-20"></span>The Linux kernel. [`arch/x86/crypto/aesni-intel_glue.c`](https://github.com/torvalds/linux/blob/v6.12/arch/x86/crypto/aesni-intel_glue.c).
+20. <span id="ref-20"></span>The Linux kernel. [`arch/x86/crypto/aesni-intel_glue.c`](https://github.com/torvalds/linux/blob/v6.12/arch/x86/crypto/aesni-intel_glue.c), [`arch/arm64/crypto/aes-glue.c`](https://github.com/torvalds/linux/blob/v6.12/arch/arm64/crypto/aes-glue.c) and [`arch/arm64/crypto/aes-neonbs-glue.c`](https://github.com/torvalds/linux/blob/v6.12/arch/arm64/crypto/aes-neonbs-glue.c).
 21. <span id="ref-21"></span>The Linux kernel. [`fs/proc/kcore.c`](https://github.com/torvalds/linux/blob/v6.18/fs/proc/kcore.c), [`kernel/resource.c`](https://github.com/torvalds/linux/blob/v6.18/kernel/resource.c) and [`include/linux/security.h`](https://github.com/torvalds/linux/blob/v6.18/include/linux/security.h).
 22. <span id="ref-22"></span>C. Fruhwirth. [LUKS1 On-Disk Format Specification](https://gitlab.com/cryptsetup/cryptsetup/-/wikis/LUKS-standard/on-disk-format.pdf), version 1.2.3, 2018.
 23. <span id="ref-23"></span>The cryptsetup project. [LUKS2-docs](https://gitlab.com/cryptsetup/LUKS2-docs), the documentation of the LUKS2 format.
@@ -233,3 +236,4 @@ The pages have no scrollbar and no menu. The position is shown on the lower line
 29. <span id="ref-29"></span>Google. [Snappy compressed format description](https://github.com/google/snappy/blob/main/format_description.txt) and [Snappy framing format description](https://github.com/google/snappy/blob/main/framing_format.txt).
 30. <span id="ref-30"></span>The Volatility Foundation. [Volatility 3](https://github.com/volatilityfoundation/volatility3).
 31. <span id="ref-31"></span>[musl](https://musl.libc.org/), the C library against which Keep is linked, under the MIT licence.
+32. <span id="ref-32"></span>The systemd project. [`src/shared/tpm2-util.c`](https://github.com/systemd/systemd/blob/v255/src/shared/tpm2-util.c) and the sources of `systemd-cryptenroll`, read in the releases 249, 255 and 258.

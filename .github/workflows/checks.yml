@@ -143,7 +143,9 @@ jobs:
             image: -m
             formats: lime avml
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # the run on arm64 took 50 minutes: the build with the sanitizers reads an image of the
+    # 16 GiB of the runner in 9 minutes there
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

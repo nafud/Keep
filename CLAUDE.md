@@ -30,14 +30,14 @@ badges, as the README of Kiln has them.
 
 | File | Runs | Purpose |
 |---|---|---|
-| `src/`, `Makefile` | scene, as root, and lab | The program `keep`: the keys of the open volumes of the running system, a memory image after them, and the search of a memory dump that exists. `make` builds it statically against musl |
+| `src/`, `Makefile` | scene, as root or with its capabilities, and lab | The program `keep`: the keys of the open volumes of the running system, a memory image after them, and the search of a memory dump that exists. `make` builds it statically against musl |
 | `kcore-keyscan.c` | part of `keep`, and lab | The scanner. Finds AES-128 and AES-256 key schedules in `/proc/kcore` or in a memory image. `keep` links it, and a C compiler builds it as a program of its own |
 | `vkverify.py` | lab | Verifier. Proves which scanner candidates are the volume key of a LUKS1 or LUKS2 header, also in the disk file of a virtual machine and in an EnCase image |
-| `tests/make-schedule-fixture.py` | test | Writes a memory image with the schedules of known keys and five traps, as raw, ELF, LiME or compressed AVML |
+| `tests/make-schedule-fixture.py` | test | Writes a memory image with the schedules of known keys and five traps, as raw, ELF, LiME or compressed AVML, the two schedules of a key laid out as a driver of x86-64 or of arm64 keeps them |
 | `tests/compat-check.sh` | test, throwaway guest only | Checks `keep` on real device-mapper against the `cryptsetup` and the `dmsetup` of that system: containers and mappings of known keys, the null cipher, LVM on LUKS, LUKS2 with integrity, a volume in re-encryption, the destination by default, on FAT and without room, a run that is asked to end, and the memory images against the image of AVML |
 | `tests/compat-guest.sh` | test, workstation and pipeline | Boots a distribution's cloud image as a throwaway guest in QEMU, copies the programs into it, runs `compat-check.sh` there and prints its output |
 | `tests/compat-images.txt` | test | The cloud images for `compat-guest.sh`: a name, the address of one dated build and its published SHA-256 or SHA-512 |
-| `tests/get-avml.sh` | test, workstation and pipeline | Fetches the release binary of AVML 0.21.0 for the checks, and refuses it unless it has the SHA-256 that the script pins. AVML is no part of Keep: the checks hold the images of `keep` against it |
+| `tests/get-avml.sh` | test, workstation and pipeline | Fetches the release binary of AVML 0.21.0 for the checks, for x86-64 or for arm64 by the machine it runs on, and refuses it unless it has the SHA-256 that the script pins. AVML is no part of Keep: the checks hold the images of `keep` against it |
 | `tests/selftest.sh` | test, workstation and pipeline | Runs the checks of the scanner and of the verifier, which need neither root nor device-mapper, and the static checks of every script, and ends with `RESULT: PASS` or `RESULT: FAIL` |
 | `tests/unit-check.sh` | test, workstation and pipeline | Builds `keep` and its parts twice, statically and with the sanitizers of the compiler, and checks each against an independent source: `hashlib`, Python's `json`, `cryptsetup`, AVML |
 | `tests/keep-unit.c` | test | Runs one part of the program at a time, for `unit-check.sh`, and counts the pages of a file or of a block device that lie in the page cache, for `compat-check.sh` as well |
@@ -46,7 +46,7 @@ badges, as the README of Kiln has them.
 | `tests/pages-check.sh` | test, workstation and pipeline | Builds the pages with `mkdocs build --strict` and reads what was built: the pages, the frame, that nothing is loaded from another host, the version, the references |
 | `LICENSE` | | The MIT licence of Keep, with the name of its author |
 | `README.md` | GitHub | The front of the repository: the word Keep as `docs/assets/images/keep-logo-readme.svg`, the sentence of the home page, and badges for the pages, the stars, the forks and the licence |
-| `.github/workflows/` | GitHub | `checks.yml` runs the self-test and the unit checks, builds and reads the pages, builds `keep` and keeps the file, and runs `compat-check.sh` on two runner images on every push. `distros.yml` runs it in guests of ten distribution releases. `pages.yml` builds the pages and publishes them from `main`. `release.yml` publishes a release: `keep` as the pipeline builds it from `main`, with its SHA-256 |
+| `.github/workflows/` | GitHub | `checks.yml` runs the self-test and the unit checks, builds and reads the pages, builds `keep` and keeps the file, and runs `compat-check.sh` on three runner images, one of them arm64, on every push. `distros.yml` runs it in guests of ten distribution releases. `pages.yml` builds the pages and publishes them from `main`. `release.yml` publishes a release: `keep` for x86-64 and for arm64 as the pipeline builds them from `main`, each with its SHA-256 |
 
 `kcore-keyscan.c` includes `src/keyscan.h`, and the `Makefile` at the root builds `keep` from
 `src/` and from `kcore-keyscan.c`, so the scanner stays at the root. `vkverify.py` stands
@@ -102,7 +102,7 @@ A key run of `keep` prints exactly one of these per volume, and they are the val
 | `captured, in use` | The key is read from the live table of a volume without a header digest (plain, tcrypt). Opening the image in the lab confirms it |
 | `captured, not proven` | A key is read but there was no header backup, or the header refused it |
 | `needs a memory read` | The key was not reached in this run. A memory image keeps the route open |
-| `live copy only` | No key route is open: a non-AES cipher behind a keyring reference, lockdown `confidentiality`, or a refused read of `/proc/kcore` |
+| `live copy only` | No key route is open: a non-AES cipher behind a keyring reference, lockdown `confidentiality`, or a refused read of `/proc/kcore`, as for a process without `CAP_SYS_RAWIO` |
 | `no key needed` | The mapping has no key: key size 0 in the table, the null cipher. The device holds the data as they are |
 
 A key counts as captured only when it is written to the destination and flushed. When the write or
@@ -142,17 +142,28 @@ and its first 16 or 32 bytes are the key. `kcore-keyscan` tests every position a
 expansion rule over the whole schedule, 176 bytes for AES-128 and 240 bytes for AES-256. The test
 is exact, so a hit is a real schedule, though not necessarily one of a disk volume.
 
-With `aes-xts` the volume key is the data key followed by the tweak key. On x86-64 with the AES-NI
-family of drivers the kernel keeps both schedules in one `struct aesni_xts_ctx`
-(`arch/x86/crypto/aesni-intel_glue.c`), the tweak schedule first and the data schedule 496 bytes
-after it. 496 is `sizeof(struct crypto_aes_ctx)`, 484 bytes, aligned to 16.
+With `aes-xts` the volume key is the data key followed by the tweak key. A driver of the kernel
+expands both into one structure, so the two schedules lie at a distance that the structure
+fixes. `src/xts.c` has the three that the program knows, each as the address of the data
+schedule less that of the tweak schedule (see "What the sources say"):
 
-- A key run of `keep` tries only pairs at that distance: for a tweak schedule at physical address
-  P it takes the data schedule at P + 496 and builds the key as data then tweak. The number of
-  proof attempts per key is limited by `-b` (default 64).
-- `keep -s` and `vkverify.py` try pairs at that distance first and then every other ordered pair.
-  The distance only orders the attempts. The digest decides. n keys of one size give n * n pairs,
-  so their number is said before they begin, and a header that takes long says how far it is.
+| Distance | Structure | Drivers |
+|---|---|---|
+| 496 | `struct aesni_xts_ctx`, x86-64 | `xts-aes-aesni` and the `xts-aes-vaes-*` drivers |
+| -488 | `struct crypto_aes_xts_ctx`, arm64 | `xts-aes-ce`, `xts-aes-neon` |
+| 240 | `struct aesbs_xts_ctx`, arm64, from Linux 5.4 on | `xts-aes-neonbs` |
+
+The table is one for every machine, because a dump of one architecture is searched on
+another.
+
+- A key run of `keep` tries only pairs at those distances: for a tweak schedule at physical
+  address P it takes the data schedule at P + 496, at P - 488 and at P + 240, where one lies
+  there, and builds the key as data then tweak. The number of proof attempts per key is
+  limited by `-b` (default 64).
+- `keep -s` and `vkverify.py` try pairs at those distances first and then every other ordered
+  pair. A distance only orders the attempts. The digest decides. n keys of one size give n * n
+  pairs, so their number is said before they begin, and a header that takes long says how far
+  it is.
 
 ### `kcore-keyscan`
 
@@ -203,7 +214,8 @@ The input format is recognised from the first bytes.
   schedules up to there are listed, the search names the file offset at which it ended, and
   its status is 1. `keep` does this when a run is asked to end. The scanner alone is ended by
   a signal at once.
-- `/proc/kcore` needs root and is refused under kernel lockdown `confidentiality`.
+- `/proc/kcore` needs `CAP_SYS_RAWIO`, and the rights of root on the file, and is refused under
+  kernel lockdown `confidentiality`.
 
 ### Headers from a disk image
 
@@ -258,20 +270,30 @@ A header file that ends inside the header, or whose fields cannot be read, is re
 `unreadable header` and the run goes on. Two headers with the same file name are kept apart as
 `NAME` and `NAME-2`, which are also the names of their key files with `--out`.
 
-### The report, `keep-report/2`
+### The report, `keep-report/3`
 
 `keep` writes `verdict.json`, and `vkverify.py --json` writes the same schema. A report never
 holds a key. A key is named by `key_sha256_16`, the first 16 hexadecimal digits of its SHA-256.
 
 - Top level of a key run: `schema`, `tool`, `host`, `kernel`, `os`, `other_filesystems`,
-  `started_utc`, `finished_utc`, `interrupted`, `lockdown`, `secure_boot`, `source`,
-  `destination`, `memory`, `volumes`.
+  `started_utc`, `finished_utc`, `interrupted`, `lockdown`, `secure_boot`, `uid`,
+  `capabilities`, `source`, `destination`, `memory`, `volumes`.
+- `uid` is the effective user of the run, and `capabilities` its effective capabilities as
+  `/proc/self/status` states them in `CapEff`, 16 hexadecimal digits, or `null` where that
+  file does not state them.
 - Each volume: `name`, `type`, `cipher`, `key_bits`, `key_location`, `device`, `in_use`,
-  `header_backup`, `route`, `verdict`, `key_sha256_16`, `note`. A volume that has more than one
+  `header_backup`, `route`, `verdict`, `key_sha256_16`, `note`, `tokens`. A volume that has more than one
   key, which is a volume in re-encryption, also has `further_keys`: a list with `key_file`,
   `cipher`, `key_bits`, `key_location`, `route`, `verdict`, `key_sha256_16` and `note` for each
   key after the first. The fields of the volume itself are then those of its first key, and
   its `verdict` is that of the key that is least far.
+- `tokens` is the list of the tokens of the header, in the order of their numbers. Each has
+  `token`, its number, `type`, and `keyslots`, a list of numbers. A token of the type
+  `systemd-tpm2` also has `tpm2_pcrs` and `tpm2_signed_pcrs`, lists of numbers, and
+  `tpm2_pcrlock` and `tpm2_pin`, true or false. The list is empty for a header without
+  tokens, which a LUKS1 header always is, and `tokens` is `null` where no header was read
+  that could state them: a volume without a header, a file that could not be read, and the
+  digests of a LUKS2 header that a dump holds without the rest of its metadata.
 - `destination` is the file system that holds the destination, as the screen names it: its
   source, its type and its mount point.
 - `interrupted` is true for a run that a signal asked to end (see "The program").
@@ -285,14 +307,14 @@ holds a key. A key is named by `key_sha256_16`, the first 16 hexadecimal digits 
   `source`, `candidates`, `volumes`, `memory_pairs` and `further_memory_pairs`. A volume is a
   header: `name`, `type`, `device`, which is the file of the header, `offset` for where it lies
   in that file, `in_memory`, `uuid`, `cipher`, `key_bits`, `digest`, `route`, `key_sha256_16`,
-  for a proven key `attempts` and `adjacent_places`, then `verdict`, `note`, and `further_keys`
-  for the second key of a header in re-encryption. A
-  header that was found in the dump itself has `in_memory` true and its address as `offset`.
-  `memory_pairs` is a list with `key_file`, `key_bits`, `verdict` (`found in memory`),
-  `key_sha256_16` and `tweak_schedule_at` for each pair that no header proves, and
+  for a proven key `attempts` and `adjacent_places`, then `verdict`, `note`, `tokens`, and
+  `further_keys` for the second key of a header in re-encryption. A header that was found in
+  the dump itself has `in_memory` true and its address as `offset`. `memory_pairs` is a list
+  with `key_file`, `key_bits`, `verdict` (`found in memory`), `key_sha256_16`,
+  `data_schedule_at` and `tweak_schedule_at` for each pair that no header proves, and
   `further_memory_pairs` the number of those that are not written as files.
 - `vkverify.py` names the file of the header in `device` and has `uuid`, `digest`, `attempts`,
-  `adjacent_places` and, with `--truth`, `ground_truth` for a volume.
+  `adjacent_places`, `tokens` and, with `--truth`, `ground_truth` for a volume.
 - No tool of Keep reads the report back. It is for the examiner's own programs and for the
   checks, and `triage.txt` beside it says the same for a reader. A change of a field name is a
   change of the schema string.
@@ -302,6 +324,9 @@ holds a key. A key is named by `key_sha256_16`, the first 16 hexadecimal digits 
   were `null` and empty in every report of `keep`, and `evidence_medium`, which is
   `destination` now. `memory` had a field `tool` for the program that took the image, which
   is the `tool` of the report.
+- `keep-report/2` was the schema of 2.0. It had no `uid`, no `capabilities` and no `tokens`,
+  and a pair of `memory_pairs` had the address of its tweak schedule alone, from which the
+  data schedule lay 496 bytes on. `in_use` named the device before each of its mount points.
 
 ## Interaction
 
@@ -337,6 +362,13 @@ sha256sum keep          # for the notes of the examination
   as `musl-copyright.txt`.
 - `make san` builds the program and its parts once more against the C library of the
   workstation with the address and undefined-behaviour sanitizers, for the checks.
+- The same `make` builds the program on an arm64 machine, with the same warnings as errors.
+  The source has nothing that is for one architecture but the SHA instructions of x86-64 in
+  `hash.c`, which are compiled there alone, and the scanner states that it is written for a
+  little-endian machine. The file for arm64 of a commit is the artifact `keep-arm64` of the
+  job `build`, built on an arm64 runner with the gcc and the musl of Ubuntu 24.04. A build
+  for arm64 on a machine of x86-64, with a cross compiler and a musl for arm64, was not
+  made.
 - The job `build` of `checks.yml` builds `keep` on every push and keeps the file with its
   SHA-256 as an artifact of that run, for 30 days. A release has the file as `release.yml`
   builds it (see "The pipeline and the page").
@@ -409,6 +441,7 @@ by its options.
 ```bash
 sudo ./keep [-n] [-d DIR] [-b N]        # the keys of the running system
 sudo ./keep -m [-f FORMAT | -F]         # the keys, then a memory image: lime (default), raw or avml, -F all three
+sudo ./keep -p [-m [-f FORMAT | -F]]    # a preflight: what such a run is expected to meet, with nothing written
 ./keep -s DUMP [-n] [-d DIR] [FILE...]  # the keys of a memory dump that exists, proven against the headers in the FILEs
 ./keep -h                               # the help, -V the version
 ```
@@ -417,6 +450,49 @@ sudo ./keep -m [-f FORMAT | -F]         # the keys, then a memory image: lime (d
   lockdown, Secure Boot, memory, destination), a block for each open volume that ends with
   its verdict, and each key it holds by its file in `keys/`, its length and the first 16
   digits of its SHA-256.
+- A run on the running system needs what the kernel asks of it, which is capabilities and no
+  user (see "What the sources say"). `sudo` gives all four, and so does a file of the program
+  that has them set (`setcap cap_sys_admin,cap_sys_rawio,cap_dac_read_search,cap_ipc_lock+ep`),
+  for any user who may start that file:
+  - `CAP_SYS_ADMIN` for the tables of the mapped devices, which hold the keys. Without it the
+    start is refused with status 1 and nothing is written: there is no volume to name.
+  - `CAP_SYS_RAWIO` for `/proc/kcore`. Without it the keys of the table are taken and proven,
+    a key in the keyring gets `live copy only` with the capability named as the reason, and
+    an image has no source.
+  - `CAP_DAC_READ_SEARCH`, or `CAP_DAC_OVERRIDE`, for the files that only root may read: the
+    control device of device-mapper, the devices with the headers and `/proc/kcore`. A user
+    without it has the list of the mapped devices named as failed, with status 1.
+  - `CAP_IPC_LOCK` for the lock of the memory. Without it the lock is taken where the user
+    has no limit of locked memory, and else a note says that the memory is not locked.
+- The line `run as` names the user and, of these four, the capabilities that the process has
+  and those it lacks. Root with all of them has no such line in a run, and has it in a
+  preflight. `verdict.json` has the user as `uid` and the effective capabilities as
+  `capabilities`, the 16 hexadecimal digits of `CapEff` in `/proc/self/status`.
+- A file with capabilities is the examiner's to weigh, like the destination. Root is needed
+  to set them. `CAP_SYS_ADMIN` is close to root, and every user who may start the file has
+  it through the file. The kernel passes the capabilities of a file over on a file system
+  that is mounted `nosuid`, as removable media often are, and FAT and exFAT cannot hold
+  them. So on a machine where the examiner is not root and cannot become it, Keep has no
+  key route: the kernel hands the tables to no such process.
+- `-p` is a preflight. It prints the card of the system, the line `run as`, and for each open
+  volume its block as a run prints it, with `expected` and the verdict that a run is expected
+  to give in place of `verdict`. It reads each header from its device as a run does and names
+  the size of its backup, opens `/proc/kcore` and closes it where a key is in the keyring,
+  and with `-m` names the source of an image and, for each format, the room it takes or why
+  it would be skipped. A line `room` stands where the header backups alone do not fit the
+  destination. It makes no folder, takes no key, searches no memory, and its last line is
+  `preflight: nothing was written`. Its status is 0, and 1 where the mapped devices could
+  not be listed or a table could not be read. For a key in the keyring it expects `captured and proven` where the search finds its schedules, and
+  says so: the search itself is what a preflight does not make. `-p` does not go with `-s`.
+- A LUKS2 header can hold tokens, each of which says how the passphrase of its keyslots is
+  had without a person who types it: from a TPM, a security key, a smart card, a recovery
+  key or a server. A run, a preflight and the search of a dump name each token of a header
+  in a line `token N`, with its type and its keyslots, and for a token `systemd-tpm2` what
+  the TPM asks: the PCRs of the policy, those of a signed policy, a pcrlock policy, and
+  whether a PIN is asked. This tells the examiner before power-off whether the volume opens
+  by itself on this machine alone, which a volume key that is kept does not depend on. The
+  tokens are those that cryptsetup knows: the numbers 0 to 31, each with a type and a list
+  of keyslots. The report has them as `tokens` of a volume.
 - The screen of a run is a card of facts, as the fetch tools print one: the title of a block
   (the program, a volume, the memory image, the result) and below it one fact in a line, a
   label of at most 11 characters and its value from column 16. A line that the program puts
@@ -448,7 +524,9 @@ sudo ./keep -m [-f FORMAT | -F]         # the keys, then a memory image: lime (d
   file is flushed, is written when the report is closed.
 - A control character in a text of the examined system, as in the name of a mapping or of a
   file, is printed as a space.
-- The line `in use` of a volume says what it carries. Where that could not be looked up, it
+- The line `in use` of a volume says what it carries: each device that stands on it, or the
+  volume itself, once, with its mount points behind it, as `NAME at /a, /b, OTHER as swap`.
+  Up to 2.0 the name stood before each mount point. Where that could not be looked up, it
   says `unknown` and not `no`, and where nothing is found and the kernel counts the device
   as open, it says how often: something reads the device that leaves no trace in `/sys` and
   in the mount table.
@@ -525,8 +603,8 @@ sudo ./keep -m [-f FORMAT | -F]         # the keys, then a memory image: lime (d
   that of the search of the dump, 1 also where a write failed or the run was asked to end,
   and with `FILE`s also 1 where they hold no header or a header has a key that is not proven.
 - `-d DIR` is the destination of either run, by default the directory of the start, and `-n`
-  the plain screen of either. `-b N` is for the running system only, and so are `-m`, `-f`
-  and `-F`.
+  the plain screen of either. `-b N` is for the running system only, and so are `-m`, `-f`,
+  `-F` and `-p`.
 - A wrong option, an option without its value, an argument that belongs to no option and
   options that do not go together end with status 2 and the usage.
 - The status of a run on the running system is 1 also where the table of a mapped device
@@ -542,6 +620,7 @@ sudo ./keep -m [-f FORMAT | -F]         # the keys, then a memory image: lime (d
 | `cryptsetup status` | `src/triage.c` and `src/volume.c`: the type from the UUID of the mapping and the header, the cipher, the key size and the key location from the table line, the device from `/sys/dev/block`. Which devices are one volume, and where its header lies, is read off the tables as `_init_by_name_crypt` of cryptsetup does it | `cryptsetup status` of ten distributions and two runner images on the same mappings: the same type, key size, key location and device, and the cipher of `dmsetup table`. Up to 2.0-pre12 `keytriage.sh` on the same mappings: the same line of `verdict.json` for every volume. For a volume in re-encryption the keys that `dmsetup table --showkeys` shows |
 | `cryptsetup luksHeaderBackup` | `src/luks.c`: the header and the keyslot area read from the backing device, past its page cache | `cryptsetup` 2.4.3 to 2.8.9: the same file byte for byte, for LUKS1 and LUKS2, read and written past the page cache and through it |
 | `cryptsetup open --test-passphrase` | `src/luks.c` and `src/hash.c`: PBKDF2 of the key against the digest of the header backup | `cryptsetup` 2.4.3 to 2.8.9 on the same headers and keys, and Python's `hashlib` |
+| `cryptsetup luksDump`, for the tokens | `src/luks.c`: the tokens of the metadata of a LUKS2 header, each with its type and its keyslots, and what a token `systemd-tpm2` asks of the TPM | `cryptsetup luksDump` 2.4.3 to 2.8.9 on headers into which cryptsetup imported tokens: the same tokens, types and keyslots. With the plugin of systemd 255, the PCRs and the PIN that luksDump names |
 | `kcore-keyscan` | `kcore-keyscan.c` linked in without its `main` | the scanner before the change: the same output, messages and status on every format |
 | `kcore-keyscan` with `vkverify.py`, for a header backup and a raw image | `src/dump.c`: the search of a dump, the headers of the files, and the proof of the candidate keys against each | `vkverify.py` on the same schedules and headers: the same verdicts and the same keys. On a guest, the keys of two open containers from the image that the program took of that machine |
 | bash and the applets of busybox | C, with the standard library only | `tests/unit-check.sh` |
@@ -550,7 +629,7 @@ sudo ./keep -m [-f FORMAT | -F]         # the keys, then a memory image: lime (d
 ### What the sources say
 
 Read in Linux 4.18, 5.10, 6.12 and 6.18, cryptsetup 2.0.6, 2.3.7, 2.7.0 and 2.8.1, and LVM2
-2.03.22:
+2.03.22, and where a point names other versions, in those:
 
 - The kernel hands the table of a mapping to every caller with `CAP_SYS_ADMIN`, the key of a
   crypt target in hexadecimal included (`ctl_ioctl` and `retrieve_status` in `dm-ioctl.c`,
@@ -737,6 +816,60 @@ Read in Linux 4.18, 5.10, 6.12 and 6.18, cryptsetup 2.0.6, 2.3.7, 2.7.0 and 2.8.
 - cryptsetup gives the key of digest N the keyring description `cryptsetup:<UUID>-d<N>`
   (`get_key_description_by_digest`, the same in 2.0.6, 2.7.0 and 2.8.1), so the reference in a
   table says which digest of the header its key gives.
+- What the kernel asks of a run is capabilities, and it asks no user. Read in Linux 4.18,
+  6.12 and 6.18, and in musl 1.2.4:
+  - A request to device-mapper is answered for a process with `CAP_SYS_ADMIN` and refused
+    with `EACCES` for any other (`ctl_ioctl` in `drivers/md/dm-ioctl.c`). `/proc/kcore` is
+    opened for a process with `CAP_SYS_RAWIO` and refused with `EPERM` for any other
+    (`open_kcore` in `fs/proc/kcore.c`).
+  - Both are files of root, as the devices with the headers are, so a user who is not root
+    also needs the right to read them, which `CAP_DAC_READ_SEARCH` gives. The program opens
+    the control device of device-mapper for reading only.
+  - With `CAP_IPC_LOCK` the limit of locked memory does not count (`mlockall` and
+    `can_do_mlock` in `mm/mlock.c`).
+  - The capabilities of a file are passed over where its file system is mounted `nosuid`
+    (`mnt_may_suid` in `get_file_caps` of `security/commoncap.c`). They are an extended
+    attribute of the file, `security.capability`, which FAT and exFAT do not have.
+  - Whether a path can be written with the rights that the process has is what `faccessat`
+    with `AT_EACCESS` asks. The kernel answers that from Linux 5.8 on (`faccessat2`). Before,
+    musl asks the older call where the user is the effective user, and that call answers
+    for a user who is not root without the capabilities of the process (`do_faccessat` in
+    `fs/open.c` of Linux 4.18).
+- Where a driver of the kernel keeps the two schedules of an XTS key. Read in Linux 4.18, 5.3,
+  5.4, 5.10, 6.12, 6.18, 7.0 and 7.3, with the offsets computed by a compiler from the
+  structures:
+  - A schedule is the member `key_enc` of a `struct crypto_aes_ctx`, which has 484 bytes:
+    `key_enc` and `key_dec`, 240 bytes each, and the length of the key (`include/crypto/aes.h`).
+  - x86-64: `struct aesni_xts_ctx` is the context of the tweak key and then that of the data
+    key, each aligned to 16 bytes (`arch/x86/crypto/aesni-intel_glue.c`), for `xts-aes-aesni`
+    and the `xts-aes-vaes-*` drivers. The data schedule lies 496 bytes behind the tweak
+    schedule.
+  - arm64: `struct crypto_aes_xts_ctx` is `key1`, which `xts_set_key` expands from the first
+    half of the key, the data key, and then `key2` for the tweak key, aligned to 8 bytes
+    (`arch/arm64/crypto/aes-glue.c`), for `xts-aes-ce` and `xts-aes-neon`. The data schedule
+    lies 488 bytes before the tweak schedule.
+  - arm64, from Linux 5.4 on: `struct aesbs_xts_ctx` is the data key in the form of the
+    bit-sliced code, then `twkey`, the schedule of the tweak key, then `cts`, a
+    `struct crypto_aes_ctx` of the data key for the last blocks of a request
+    (`arch/arm64/crypto/aes-neonbs-glue.c`), for `xts-aes-neonbs`. The data schedule lies 240
+    bytes behind the tweak schedule. Before 5.4 the structure has no `cts`: the data key is
+    there in the bit-sliced form alone, which is no schedule, and there is no pair to find.
+- The tokens of a LUKS2 header. Read in cryptsetup 2.3.7, 2.4.3, 2.6.1, 2.7.0 and 2.8.1,
+  systemd 249, 255 and 258, and clevis 19 and 21:
+  - A token is a member of the object `tokens` of the metadata, with a string `type` and a
+    list `keyslots` of numbers written as strings, without which cryptsetup refuses the
+    header (`LUKS2_token_validate`). cryptsetup knows the tokens 0 to 31 and looks each up
+    by the name that `"%i"` writes (`LUKS2_TOKENS_MAX`, `hdr_dump_tokens`). json-c, which
+    reads the metadata for it, keeps the later of two members of one name.
+  - systemd writes the types `systemd-tpm2`, `systemd-fido2`, `systemd-pkcs11` and
+    `systemd-recovery`, clevis writes `clevis`, and cryptsetup itself `luks2-keyring`.
+  - A token `systemd-tpm2` has the PCRs of its policy as a list of numbers in `tpm2-pcrs`,
+    those of a signed policy in `tpm2_pubkey_pcrs`, `tpm2_pcrlock` as true for a pcrlock
+    policy, and `tpm2-pin` as true where a PIN is asked. systemd 255 writes the last two as
+    true or false, 258 only where they are true, and 249 writes neither of them and no
+    `tpm2_pubkey_pcrs`. A token without `tpm2-pin` is one without a PIN.
+  - `cryptsetup token import --json-file` writes a token of any type into a header, in 2.4.3
+    as in 2.8.1, which is how the checks make theirs.
 
 ### Its parts
 
@@ -748,13 +881,14 @@ Read in Linux 4.18, 5.10, 6.12 and 6.18, cryptsetup 2.0.6, 2.3.7, 2.7.0 and 2.8.
 | `src/memory.c` | The memory image of a run: the room it needs, its files, and what the lab needs beside it to name the kernel |
 | `src/image.c` | What an image holds, from `/proc/iomem` and `/proc/kcore`, and the three formats. The memory is read once for all files, and written with direct writes |
 | `src/snappy.c` | The framed Snappy format, written, with CRC-32C |
-| `src/triage.c` | The run: destination, system, volumes, the ladder for each key, verdicts, `triage.txt`, `verdict.json`, `manifest.sha256`. Locks the memory of the process |
+| `src/triage.c` | The run and the preflight: destination, system, volumes, the ladder for each key, verdicts, `triage.txt`, `verdict.json`, `manifest.sha256`. Locks the memory of the process |
 | `src/dm.c` | The list of the mapped devices and the table of one, from the kernel |
 | `src/volume.c` | Which mapped devices are a volume, which further devices are part of it, which keys it has and where its header lies, read off the tables |
-| `src/luks.c` | The header of LUKS1 and LUKS2: reading, past the page cache where the device has direct reads, the copy for the evidence, the proof of a key |
+| `src/luks.c` | The header of LUKS1 and LUKS2: reading, past the page cache where the device has direct reads, the copy for the evidence, the proof of a key, and the tokens of a LUKS2 header |
+| `src/xts.c` | The distances at which a driver of the kernel keeps the two schedules of an XTS key, for the key run and for the search of a dump |
 | `src/hash.c` | SHA-1, SHA-224, SHA-256, SHA-384, SHA-512, HMAC and PBKDF2, with a self-test against the examples of the standards at every start. SHA-256 with the SHA instructions of the processor where it has them |
 | `src/json.c` | A reader of JSON as RFC 8259 defines it, for the metadata of LUKS2 |
-| `src/sys.c` | Mounts, what a volume carries, lockdown, Secure Boot, the name of the system, each from a named file |
+| `src/sys.c` | Mounts, what a volume carries, lockdown, Secure Boot, the name of the system and the capabilities of the process, each from a named file |
 | `src/util.c` | Texts that grow, names for the screen and for files, hexadecimal, flushing, a file that is made for direct writes and written with them |
 | `kcore-keyscan.c` | The scanner. `-DKEYSCAN_LIBRARY` leaves out its `main`, and `src/keyscan.h` declares what remains. It hands the memory it reads to the program, which searches it for headers, and says what its search read |
 | `tests/keep-unit.c` | Runs one part at a time, for `tests/unit-check.sh` |
@@ -785,8 +919,8 @@ that was made.
   is backed up, and its key gets `captured, not proven` on the table route and `needs a memory
   read` on the memory route, with the function named. `vkverify.py` proves it in the lab.
 - The memory of the process is locked (`mlockall`), so that no key reaches the swap space, and
-  the process is not dumpable. The lock is taken where it can hold: as root, or where the user
-  has no limit of locked memory. A user with a limit, as in the lab, is told that the memory is
+  the process is not dumpable. The lock is taken where it can hold: with `CAP_IPC_LOCK`, which
+  root has, or where the user has no limit of locked memory. A user with a limit, as in the lab, is told that the memory is
   not locked. `cryptsetup` creates no lock file in `/run/cryptsetup`, because
   it does not run.
 - A LUKS2 volume with integrity gets the same verdicts from both. `keep` names its
@@ -990,6 +1124,25 @@ script could fill or that it had named (see "The report"), a function and a macr
 nothing used went, and two commands of `keep-unit` that no check ran. A run that is asked to
 end now ends in order (see "The program"), where a signal had ended it at once, with no
 report and no manifest.
+
+2.1 added four things to the program: the capabilities in place of the user, the preflight,
+the two layouts of arm64 for the schedules of an XTS key, and the tokens of a header. Its
+output was then read once more as a whole. What the checks and that reading found:
+
+- The line of a token for a TPM named the PCRs of a signed policy that the token before it
+  had, where it had none itself: a text that was set for one token and not cleared for the
+  next. The new case of `unit-check.sh` found it before the commit, with tokens that have
+  such a policy and tokens that have none behind each other.
+- A list of the mapped devices that failed ended a run with the word that a write had
+  failed. It has a word of its own now, which the check runs for a user with
+  `CAP_SYS_ADMIN` alone.
+- `in use` named the device before each of its mount points, eight times for the volume of
+  Tails. It is named once now, with a case of `unit-check.sh` and one of `compat-check.sh`.
+- Root without `CAP_SYS_ADMIN`, as in a container, was told to run the program with sudo.
+  That word is now said to a user who is not root alone, and the check looks at both.
+- The build of openSUSE Leap 16.1 that was pinned was gone from its site, and Build3.49 is
+  entered. That image has no `setcap` and no `setpriv`, so the part with the user who is not
+  root is skipped there.
 
 ### Where it has run
 
@@ -1429,6 +1582,28 @@ connected. It is one run, minutes after the start:
   the same functions, is looked at through a pipe only.
 - A line is measured in bytes. A name with characters of several bytes is taken as wider
   than it is and broken earlier.
+- Whether the destination can be written is asked without a write, with the rights that the
+  process has. On a kernel before 5.8 that question is answered without the capabilities of
+  a user who is not root (see "What the sources say"), so there a user with
+  `CAP_DAC_OVERRIDE` is refused a destination that only that capability lets it write. Not
+  run.
+- A user who is not root is run with the capabilities of the file of the program
+  (`setcap`). Capabilities that a process has from elsewhere, as the ambient ones that
+  `setpriv` or a unit of systemd can give, are the same to the program and are not run. A
+  user with `CAP_DAC_OVERRIDE` in place of `CAP_DAC_READ_SEARCH` is not run either.
+- What a preflight expects is held against the run for the four volumes of the main run. For
+  LVM on LUKS, a volume with integrity and one in re-encryption it goes down the same ladder
+  and is not held against a run.
+- The tokens are checked on headers into which cryptsetup imported the text of a token, and
+  on metadata that the check writes. A token `systemd-tpm2` of the checks is a text with the
+  fields that the source of systemd writes, and is held against what the plugin of systemd
+  255 for cryptsetup says of it. No volume that `systemd-cryptenroll` or clevis enrolled
+  with a real TPM, a security key or a server was run.
+- `hash.c` computes SHA-256 with the SHA instructions of an x86-64 processor and has no such
+  path for arm64, where every digest is computed in plain C. How long an attempt takes there
+  was not measured.
+- The layout of `xts-aes-neonbs` is read in the source and laid by the fixture. No machine
+  whose kernel chose that driver was run.
 - A digest that a dump holds and has no key for costs every pair of the keys of the dump:
   510 s for 90 keys on the machine above. With n keys of one size these are n * n attempts,
   each with the iterations of the digest. They come after every header has had the attempts
@@ -1586,6 +1761,24 @@ The options are given to both
 builds of the program: what does not go together must end with status 2 and write nothing,
 the search of a dump must write the list of the scanner into `keys/` of its folder with no
 key on the screen, and a cut image must end the run with the status of the search.
+A run, a run with an image and a preflight on the running system must be refused with
+status 1 and nothing written where the process has no `CAP_SYS_ADMIN`: for a user who is
+not root with the word to run it with sudo, and for root without the capability, which
+`setpriv` makes, without that word. As root a preflight of the machine of the check must
+print the card and the line `run as`, name no folder and no result, and write nothing.
+The pairs of schedules are held against a fixture that lays the two schedules of a key as
+each of the three structures of the kernel has them: `keep-unit pairs` must find the pair of
+each layout at the addresses of the fixture and no other pair, and the search of a dump must
+prove the key of a header at its first attempt from each, as `vkverify.py` does.
+The tokens of a header are held against `cryptsetup luksDump`, on a container into which
+cryptsetup imported tokens of four types, against `vkverify.py`, and, where the plugin of
+systemd for a TPM is installed, against what luksDump says with it of the PCRs and the PIN
+of a token `systemd-tpm2`. Metadata that the check writes into a header, with the tokens of
+systemd, clevis and cryptsetup as their sources write them and with members that are no
+token, must give the lines and the report that the check has written out, and 300 texts of
+tokens with bytes changed the tokens that `vkverify.py` reads from them. A header without
+tokens and a LUKS1 header must give an empty list, and a file that is no header and the
+digests that a dump holds `null`.
 A run is disturbed as a scene can disturb it. Its screen is a pipe that holds one page, so
 that the search of a dump with sixteen headers waits for its reader: while it waits,
 `triage.txt` must hold the lines that the screen has had, each whole. Then its terminal
@@ -1627,7 +1820,9 @@ before it must be broken as the check has them written out, and 400 texts of wor
 numbers and paths as the rule breaks them, which the check has in Python.
 The parts that read the system
 are given mount tables, a tree like `/sys` with logical volumes on a volume, a lockdown file, a
-SecureBoot variable and an os-release written there.
+SecureBoot variable, an os-release and a text like `/proc/self/status` with the capabilities
+of a process, written there. A logical volume that is mounted at nine places must be named
+once, with its mount points behind its name, eight mounts named in all and two counted.
 
 The whole program is checked on real device-mapper and a real `/proc/kcore` by
 `tests/compat-check.sh`, on a throwaway guest and never on a machine that matters. It makes
@@ -1645,6 +1840,8 @@ containers and mappings from key files it has just drawn, runs `keep` on them, a
   key, against what `dmsetup table --showkeys` shows;
 - each proof against `cryptsetup open --test-passphrase` with the key file that `keep` wrote:
   cryptsetup must accept the key exactly where `keep` says `captured and proven`;
+- the tokens of each volume against those that `cryptsetup luksDump` names, each with its
+  type and its keyslots, and `null` for a volume without a header;
 - each manifest with `sha256sum -c`.
 
 With `KEEP_SAN` set to a build with the sanitizers (`make keep-san`), that build is run at the
@@ -1661,6 +1858,24 @@ known key, and one with the null cipher. The parts of the check:
   a header is let go, and after it `keep-unit` may count no page of such a device and none of
   a copy of a header in the page cache, and no line of the screen may say that a header went
   through the cache. `keep-unit` must name a mapped device that is not there as such.
+- Two tokens are imported into the LUKS2 container, a recovery key of systemd for keyslot 0
+  and a key of the keyring for no keyslot. The screen of the main run must name both in the
+  block of that volume and none for the LUKS1 volume.
+- A copy of the program is given capabilities with `setcap` and started by the user 65534,
+  who is not root, with `setpriv`, on a file system that is not mounted `nosuid`. With the
+  four capabilities it must give the verdicts, the keys and the header backups of the run
+  as root, in files of that user alone, with its memory locked, and name the user and the
+  capabilities on the screen and in the report. Without `CAP_SYS_RAWIO` and `CAP_IPC_LOCK`
+  it must keep and prove the key of the table and give the volume with its key in the
+  keyring `live copy only`, with the capability as the reason, which its preflight must
+  expect. With `CAP_SYS_ADMIN` alone it must name the list of the mapped devices as failed,
+  with status 1 and a manifest that verifies. Without a capability it must begin nothing.
+  Where the guest has no `setcap` or no `setpriv`, this part is skipped.
+- A preflight is made after the main run. It must write nothing, into the destination or
+  into the page cache of a device with a header, and name for each of the four volumes the
+  verdict that the main run gave as the one that is expected, and the size of each header
+  backup as the main run wrote it. With `-m -F` it must name the source of an image and,
+  for each format, the room it takes or that it would be skipped.
 - `keep` is sent `SIGTERM` while it searches the memory. It must end the search, keep and
   prove the key of the table and keep the key of the plain mapping, give the volume with the
   null cipher, which comes after the search, its verdict, name the key of the keyring as one
@@ -1717,8 +1932,13 @@ known key, and one with the null cipher. The parts of the check:
   may hold an escape byte or a carriage return, and none a line of more than 80 columns
   without a word that needs them.
 
-A part that the guest cannot run, FAT, LVM or integrity, is reported as `SKIP`. On the runners
-of the pipeline no part may be skipped.
+Behind the line of its result the check prints seven screens as they were, for a reader of
+its output: the main run, the two preflights, the user without `CAP_SYS_RAWIO`, and the runs
+on LVM, with integrity and on the volume in re-encryption, each where that part ran. A
+screen holds no key (rule 1).
+
+A part that the guest cannot run, FAT, LVM, integrity or the user with capabilities, is
+reported as `SKIP`. On the runners of the pipeline no part may be skipped.
 
 `tests/compat-guest.sh WORKDIR NAME` runs that check unattended in a guest. It fetches the cloud
 image that `tests/compat-images.txt` pins for `NAME`, refuses it unless it has the pinned
@@ -1754,14 +1974,18 @@ from each the disk byte for byte and prove both keys.
 
 - `checks.yml` has four jobs on every push and pull request. `selftest` runs
   `tests/selftest.sh -a` and `tests/unit-check.sh -a`, the second with AVML, which
-  `tests/get-avml.sh` fetches by its pinned SHA-256 and which converts the images of `keep`.
+  `tests/get-avml.sh` fetches by its pinned SHA-256 and which converts the images of `keep`,
+  on the runner images `ubuntu-24.04` for x86-64 and `ubuntu-24.04-arm` for arm64.
   `pages` installs MkDocs by the hashes of `requirements.txt` and runs `tests/pages-check.sh`.
-  `build` builds `keep` with `make`, looks that the file is static, names its version and
-  refuses a wrong option with status 2, and keeps the file with its SHA-256 as an artifact.
+  `build` builds `keep` with `make` on both of those images, looks that the file is static,
+  names its version and refuses a wrong option with status 2, and keeps the file with its
+  SHA-256 as an artifact: `keep` for x86-64 and `keep-arm64`.
   `compat` builds `keep`, also with the sanitizers, and runs `tests/compat-check.sh` with
-  memory images as root on the runner images `ubuntu-24.04` and `ubuntu-22.04`, which offer
-  device-mapper, loop devices, FAT and a readable `/proc/kcore`. No part of it may be skipped
-  there.
+  memory images as root on the runner images `ubuntu-24.04`, `ubuntu-22.04` and
+  `ubuntu-24.04-arm`, which offer device-mapper, loop devices, FAT and a readable
+  `/proc/kcore`. No part of it may be skipped there. The run on arm64 takes 50 minutes, of
+  which the build with the sanitizers reads an image of the 16 GiB of the runner for 9, so
+  the job has 90.
 - So every run of `compat` and of `distros.yml` is a run of `keep` against the cryptsetup and
   the dmsetup of that system. In the build with the sanitizers that `compat` runs at the same
   places, the search of memory is compiled without them, because with them it takes eight
@@ -1769,9 +1993,10 @@ from each the disk byte for byte and prove both keys.
   with them in `unit-check.sh`, on the fixture in its four formats and on a cut and a damaged
   image.
 - A green `compat` job says something about the kernel and the cryptsetup of that runner image
-  (rule 8). The output of each run is kept as an artifact for 30 days. On one runner image
-  AVML takes its image in LiME format and on the other compressed. `keep` takes its image
-  there in the same format, and on the second also the raw one. All three from one read
+  (rule 8). The output of each run is kept as an artifact for 30 days. On `ubuntu-22.04` and
+  on the image for arm64 AVML takes its image in LiME format and on `ubuntu-24.04`
+  compressed. `keep` takes its image there in the same format, on `ubuntu-24.04` also the
+  raw one and on arm64 also the compressed one. All three from one read
   need three times the memory of a runner as room, so `-F` runs in the guests only.
 - `distros.yml` runs `tests/compat-guest.sh -m` for the ten names of `tests/compat-images.txt`
   when a file changes that the check depends on, and by hand. Each job states the kernel and the
@@ -1782,9 +2007,14 @@ from each the disk byte for byte and prove both keys.
   the version is the one that the program names, and the tag is `v` and that version. It
   ends without a release where `checks.yml` has not ended with success for the commit, where
   the version is none of a release, as `2.0-rc1` is none, where the tag is there, and where
-  the file that it builds is not byte for byte the file that the job `build` of those checks
-  built from the same commit. A release has `keep`, `keep.sha256` and `musl-copyright.txt`,
-  and its text names the commit, the SHA-256, the compiler and the musl. The tag is made by
+  a file that it builds is not byte for byte the file that the job `build` of those checks
+  built from the same commit. From 2.1 on this is asked of two files: its job `arm64` builds
+  the program on `ubuntu-24.04-arm` and compares it with the artifact `keep-arm64`, and the
+  job `release` after it does the same for x86-64 and publishes. A release has `keep`,
+  `keep.sha256`, `keep-arm64`, `keep-arm64.sha256` and `musl-copyright.txt`, and its text
+  names the commit, both SHA-256, and the compiler and the musl of both builds. Release 2.0
+  had the first two and the last. The workflow as it is for two files has not run: it runs
+  from `main` alone, with the release of 2.1. The tag is made by
   the release at that commit. `distros.yml` is no condition of the run, because it does not
   run for every commit: who releases reads its last run.
 - The artifact of `build` is the record of what a commit builds, kept for 30 days. A release
@@ -1849,13 +2079,15 @@ from each the disk byte for byte and prove both keys.
     blackletter typeface whose three glyphs are embedded in that script, one sentence on
     what Keep is, a button that fetches `keep` from the release of the version, and the name
     of the author. How to check the file stands on the installation page.
-  - `installation.md`: the released file and how to check it, the build as the other way
+  - `installation.md`: the released file and how to check it, with the file for arm64
+    named beside it, the build as the other way
     to the same file, with a clone of the tag of the release, and the way to the scene with
     what follows from the choice of the destination. It is kept short: what the program is
     made of, how a release is published and the tool of the lab stand on the other pages.
   - `usage.md`: the two forms of the command, the run on the scene and the search in the
-    lab, each with the screen of the run on Tails 7.18 as it was, the verdicts, the image,
-    the files of a run, the options and the exit status. In the screen of the lab the paths
+    lab, each with the screen of the run on Tails 7.18 as it was, which is a screen of 2.0,
+    the preflight, the run without sudo, the verdicts, the image, the files of a run, the
+    options and the exit status. In the screen of the lab the paths
     are shortened. A sample of the screen is HTML inside the Markdown, a `div` with the
     classes `highlight keep-screen`, so that it can carry the tones. How the program works
     inside stands on the About page and not here.
@@ -1983,10 +2215,17 @@ from Tails 7.18, all under Secure Boot (see "Where it has run"). openSUSE Tumble
 
 ## Known limits
 
-- x86-64 only. The on-scene pairing of XTS halves assumes the 496-byte layout of the AES-NI family
-  of drivers. With another XTS implementation a key run ends with `needs a memory read`, and
-  `keep -s` on a memory image and `vkverify.py` on the list of the schedules can still prove
-  the key, because they try every pair.
+- x86-64 and arm64, on a little-endian machine. The on-scene pairing of XTS halves knows the
+  three layouts of "Key schedules and the XTS pair". With another XTS implementation a key
+  run ends with `needs a memory read`, and `keep -s` on a memory image and `vkverify.py` on
+  the list of the schedules can still prove the key, because they try every pair. On arm64
+  with `xts-aes-neonbs` before Linux 5.4 the kernel keeps the data key in the bit-sliced form
+  alone, which is no schedule, so no search finds that key.
+- A run needs `CAP_SYS_ADMIN`, which a user who is not root has only where root gave it.
+  Without it there is no key route, and Keep does not start.
+- Of a token, its type, its keyslots and, for `systemd-tpm2`, the PCRs, the pcrlock policy and
+  the PIN are named. What else a token holds is not read: the options of a FIDO2 token, the
+  URI of a PKCS#11 token, and what a token of clevis is bound to, a server or a TPM.
 - The memory search finds AES keys only. A volume with another cipher has no memory route.
 - Kernel lockdown `confidentiality` blocks `/proc/kcore` and every memory source of AVML.
 - Mounted file systems that encrypt by themselves (eCryptfs, ZFS, gocryptfs, CryFS, EncFS) are
