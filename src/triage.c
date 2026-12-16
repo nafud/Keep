@@ -73,6 +73,7 @@ struct volume {
     char type[16], device[PATH_MAX], note[320];
     const char *verdict;
     int has_header;
+    uint64_t header_bytes;              /* of the copy of its header, where it has one */
     char *in_use;
     struct key_result *keys;            /* one, and two while the volume is re-encrypted */
     size_t nkeys;
@@ -121,7 +122,8 @@ static void size_of_key(const struct key_result *k, char out[32])
         snprintf(out, 32, "%u-bit key", k->bits);
 }
 
-/* Close a volume: print the verdict and keep it for the result and for verdict.json. */
+/* Close a volume: print the verdict and keep it for the result and for verdict.json. A
+   preflight names it as what is expected of a run. */
 static void verdict(struct run *r, struct volume *v, const char *what, const char *fmt, ...)
     __attribute__((format(printf, 4, 5)));
 static void verdict(struct run *r, struct volume *v, const char *what, const char *fmt, ...)
@@ -132,7 +134,7 @@ static void verdict(struct run *r, struct volume *v, const char *what, const cha
     vsnprintf(v->note, sizeof v->note, fmt, ap);
     va_end(ap);
     v->verdict = what;
-    run_mark(r, "verdict", tone_of(what), what, "%s", v->note);
+    run_mark(r, r->dry ? "expected" : "verdict", tone_of(what), what, "%s", v->note);
 }
 
 /* Write a key to keys/ and flush it. Only then does it count as captured. */
@@ -200,6 +202,28 @@ static void scan_once(struct run *r)
     fclose(keys);
     fclose(msg);
     explicit_bzero(held, sizeof held);
+}
+
+/* In place of the search, for a preflight: whether the kernel opens /proc/kcore for this
+   process, which is where a search is refused. Asked once, as the search is made once. */
+static void probe_once(struct run *r)
+{
+    int fd;
+
+    if (!r->scanned) {
+        r->scanned = 1;
+        if ((fd = open("/proc/kcore", O_RDONLY | O_CLOEXEC)) >= 0) {
+            r->scan_ok = 1;
+            close(fd);
+        } else {
+            r->scan_refused = errno == EPERM;
+            snprintf(r->scan_error, sizeof r->scan_error, "/proc/kcore cannot be opened: %s", strerror(errno));
+        }
+    }
+    if (r->scan_ok)
+        run_field(r, "search", "/proc/kcore opens for the search for AES schedules");
+    else
+        run_field(r, "search", "none: %s", r->scan_error);
 }
 
 /* The type of a mapping by the UUID that cryptsetup gave it, CRYPT-<type>-..., in the order of
@@ -442,92 +466,168 @@ static int named_digest(const struct luks_header *h, const char *field, size_t l
     return -1;
 }
 
-/* The ladder for one key: the table, then memory, and what remains where neither gives it. */
+/* What of the digests of a header is not computed here, where none of them is, so that no key
+   can be proven against it (luks_proves). NULL for a header with a digest that is computed. */
+static const char *uncomputed(const struct luks_header *h)
+{
+    const char *what = NULL;
+    size_t i;
+
+    for (i = 0; i < h->ndigests; i++) {
+        if (!h->digests[i].uncomputed[0])
+            return NULL;
+        what = h->digests[i].uncomputed;
+    }
+    return what;
+}
+
+/* The table route: the key is the fifth field of the table line, in hexadecimal. */
+static void table_route(struct run *r, const struct volume *v, struct key_result *k, const struct vol_key *vk,
+                        const struct luks_header *header, unsigned *taken)
+{
+    size_t keylen = vk->field_len;
+    uint8_t *key = malloc(keylen / 2 + 1);
+    int luks = !strcmp(v->type, "LUKS1") || !strcmp(v->type, "LUKS2");
+    const char *hash = NULL;
+    int result;
+
+    if (!key) {
+        run_mark(r, "key", RUN_NOT, "FAILED", "in the table, and no memory to take it");
+        settle(k, V_MEMORY, NULL, "no memory for the key of the table");
+    } else if (hex_decode(vk->field, keylen, key)) {
+        run_field(r, "key", "the key field of the table line is neither a key in hexadecimal nor a keyring reference");
+        settle(k, V_MEMORY, NULL, "the key field of the table line is not understood");
+    } else if (keep_key(r, k, key, keylen / 2)) {
+        run_field(r, "key", "in the table");
+        run_mark(r, "key file", RUN_NOT, "FAILED", "the key could not be written to the destination");
+        settle(k, V_MEMORY, NULL, "the write of the key to the destination failed");
+    } else {
+        run_field(r, "key", "in the table");
+        run_field(r, "key file", "keys/%s.vk, %zu bytes, sha256 %s", k->file, keylen / 2, k->hash);
+        if (!v->has_header && luks) {
+            settle(k, V_NOT_PROVEN, R_TABLE, "no header backup to prove against");
+        } else if (!v->has_header) {
+            settle(k, V_IN_USE, R_TABLE, "the key of the live mapping, no header digest exists, the lab open confirms");
+        } else if ((result = luks_proves(header, key, keylen / 2, *taken, &hash)) > 0) {
+            *taken |= 1u << (result - 1);
+            settle(k, V_PROVEN, R_TABLE, "opens the header");
+        } else if (result == 0) {
+            settle(k, V_NOT_PROVEN, R_TABLE, "the header does not accept the key, unexpected");
+        } else {
+            settle(k, V_NOT_PROVEN, R_TABLE, "the digest of the header uses %s, which this program does not "
+                   "compute, the lab verifier proves it", hash ? hash : "no known function");
+        }
+    }
+    if (key) {
+        explicit_bzero(key, keylen / 2);
+        free(key);
+    }
+}
+
+/* The same route in a preflight, which takes no key: what a run is expected to say of the key,
+   by the field of the table and the header that the device holds. */
+static void table_foreseen(struct run *r, const struct volume *v, struct key_result *k, const struct vol_key *vk,
+                           const struct luks_header *header)
+{
+    int luks = !strcmp(v->type, "LUKS1") || !strcmp(v->type, "LUKS2");
+    const char *what;
+
+    if (hex_decode(vk->field, vk->field_len, NULL)) {
+        run_field(r, "key", "the key field of the table line is neither a key in hexadecimal nor a keyring reference");
+        settle(k, V_MEMORY, NULL, "the key field of the table line is not understood");
+        return;
+    }
+    run_field(r, "key", "in the table");
+    if (!v->has_header && luks)
+        settle(k, V_NOT_PROVEN, R_TABLE, "no header backup to prove against");
+    else if (!v->has_header)
+        settle(k, V_IN_USE, R_TABLE, "the key of the live mapping, no header digest exists, the lab open confirms");
+    else if ((what = uncomputed(header)))
+        settle(k, V_NOT_PROVEN, R_TABLE, "the digest of the header uses %s, which this program does not compute, the lab "
+               "verifier proves it", what);
+    else
+        settle(k, V_PROVEN, R_TABLE, "the key is read from the table and proven against the header");
+}
+
+/*
+ * Why the search of memory does not apply to a key that the keyring holds, in the line
+ * "search" and as *note for the verdict. Returns 0 where it applies.
+ */
+static int no_search(struct run *r, const struct key_result *k, const char **note)
+{
+    *note = "a memory image keeps another method open";
+    if (!strncmp(k->cipher, "capi:authenc(", 13)) {
+        /* crypt_copy_authenckey in dm-crypt.c: the key of the cipher and the key of the
+           authentication, which is no AES key */
+        run_field(r, "search", "none: the volume key holds a key of the authentication beside the key of the cipher, "
+                  "and the search for AES schedules finds no such key");
+    } else if (strncmp(k->cipher, "aes-", 4) && strncmp(k->cipher, "capi:xts(aes)-", 14)) {
+        run_field(r, "search", "none: the cipher is not AES, so the search for AES schedules does not apply");
+    } else if (!strcmp(r->lockdown, "confidentiality")) {
+        run_field(r, "search", "none: /proc/kcore is blocked under lockdown confidentiality");
+        *note = "lockdown confidentiality";
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
+/*
+ * The ladder for one key: the table, then memory, and what remains where neither gives it. A
+ * preflight goes down the same ladder and takes no step of it that reads memory or writes: it
+ * settles the key as a run is expected to.
+ */
 static void one_key(struct run *r, const struct volume *v, struct key_result *k, const struct vol_key *vk,
                     const struct luks_header *header, unsigned *taken)
 {
-    const char *field = vk->field;
+    const char *field = vk->field, *note, *what;
     size_t keylen = vk->field_len;
-    int luks = !strcmp(v->type, "LUKS1") || !strcmp(v->type, "LUKS2");
     int xts = !strncmp(k->cipher, "aes-xts-", 8) || !strncmp(k->cipher, "capi:xts(aes)-", 14);
-    int aes = xts || !strncmp(k->cipher, "aes-", 4);
 
     if (keylen == 1 && field[0] == '-') {
         /* dm-crypt writes "-" for a key of size 0 (crypt_status), which is the null cipher */
         run_field(r, "key", "none: key size 0 in the table, the device holds the data as they are");
         settle(k, V_NO_KEY, R_TABLE, "key size 0 in the table, cipher %s", k->cipher);
     } else if (field[0] != ':') {
-        uint8_t *key = malloc(keylen / 2 + 1);
-        const char *hash = NULL;
-        int result;
-
-        if (!key) {
-            run_mark(r, "key", RUN_NOT, "FAILED", "in the table, and no memory to take it");
-            settle(k, V_MEMORY, NULL, "no memory for the key of the table");
-        } else if (hex_decode(field, keylen, key)) {
-            run_field(r, "key", "the key field of the table line is neither a key in hexadecimal nor a keyring reference");
-            settle(k, V_MEMORY, NULL, "the key field of the table line is not understood");
-        } else if (keep_key(r, k, key, keylen / 2)) {
-            run_field(r, "key", "in the table");
-            run_mark(r, "key file", RUN_NOT, "FAILED", "the key could not be written to the destination");
-            settle(k, V_MEMORY, NULL, "the write of the key to the destination failed");
-        } else {
-            run_field(r, "key", "in the table");
-            run_field(r, "key file", "keys/%s.vk, %zu bytes, sha256 %s", k->file, keylen / 2, k->hash);
-            if (!v->has_header && luks) {
-                settle(k, V_NOT_PROVEN, R_TABLE, "no header backup to prove against");
-            } else if (!v->has_header) {
-                settle(k, V_IN_USE, R_TABLE, "the key of the live mapping, no header digest exists, the lab open confirms");
-            } else if ((result = luks_proves(header, key, keylen / 2, *taken, &hash)) > 0) {
-                *taken |= 1u << (result - 1);
-                settle(k, V_PROVEN, R_TABLE, "opens the header");
-            } else if (result == 0) {
-                settle(k, V_NOT_PROVEN, R_TABLE, "the header does not accept the key, unexpected");
-            } else {
-                settle(k, V_NOT_PROVEN, R_TABLE, "the digest of the header uses %s, which this program does not "
-                       "compute, the lab verifier proves it", hash ? hash : "no known function");
-            }
-        }
-        if (key) {
-            explicit_bzero(key, keylen / 2);
-            free(key);
-        }
+        if (r->dry)
+            table_foreseen(r, v, k, vk, header);
+        else
+            table_route(r, v, k, vk, header, taken);
     } else {
         /* the reference itself stands in log/NAME.table.txt */
         run_field(r, "key", "in the kernel keyring, not in the table");
-        if (!strncmp(k->cipher, "capi:authenc(", 13)) {
-            /* crypt_copy_authenckey in dm-crypt.c: the key of the cipher and the key of the
-               authentication, which is no AES key */
-            run_field(r, "search", "none: the volume key holds a key of the authentication beside the key of the cipher, "
-                      "and the search for AES schedules finds no such key");
-            settle(k, V_LIVE, NULL, "a memory image keeps another method open");
-        } else if (!aes) {
-            run_field(r, "search", "none: the cipher is not AES, so the search for AES schedules does not apply");
-            settle(k, V_LIVE, NULL, "a memory image keeps another method open");
-        } else if (!strcmp(r->lockdown, "confidentiality")) {
-            run_field(r, "search", "none: /proc/kcore is blocked under lockdown confidentiality");
-            settle(k, V_LIVE, NULL, "lockdown confidentiality");
-        } else {
+        if (no_search(r, k, &note)) {
+            settle(k, V_LIVE, NULL, "%s", note);
+            return;
+        }
+        if (r->dry)
+            probe_once(r);
+        else
             scan_once(r);
-            if (!r->scan_ok && r->scan_refused) {
-                settle(k, V_LIVE, NULL, "the kernel refused the read of /proc/kcore%s",
-                       run_lacks(r, SYS_CAP_SYS_RAWIO) ? ", which it opens for a process with CAP_SYS_RAWIO" : "");
-            } else if (!r->scan_ok) {
-                settle(k, V_MEMORY, NULL, r->scan_cut ? "the search of /proc/kcore was ended by a signal"
-                                                      : "the search of /proc/kcore failed");
-            } else if (!v->has_header || !k->has_bits) {
-                run_field(r, "proof", "none: no header backup or no key size to prove against");
-                settle(k, V_MEMORY, NULL, "no proof on scene, the candidate list is kept for the lab verifier");
-            } else {
-                int named = named_digest(header, field, keylen);
-                unsigned others = named < 0 ? 0 : ~(1u << named);
+        if (!r->scan_ok && r->scan_refused) {
+            settle(k, V_LIVE, NULL, "the kernel refused the read of /proc/kcore%s",
+                   run_lacks(r, SYS_CAP_SYS_RAWIO) ? ", which it opens for a process with CAP_SYS_RAWIO" : "");
+        } else if (!r->scan_ok) {
+            settle(k, V_MEMORY, NULL, r->scan_cut ? "the search of /proc/kcore was ended by a signal"
+                                                  : "the search of /proc/kcore failed");
+        } else if (!v->has_header || !k->has_bits) {
+            run_field(r, "proof", "none: no header backup or no key size to prove against");
+            settle(k, V_MEMORY, NULL, "no proof on scene, the candidate list is kept for the lab verifier");
+        } else if (!r->dry) {
+            int named = named_digest(header, field, keylen);
+            unsigned others = named < 0 ? 0 : ~(1u << named);
 
-                /* the key that the reference names, and where it names none, one that no other
-                   key of the volume has given */
-                if (named >= 0 && v->nkeys > 1)
-                    run_field(r, "key", "the keyring reference names digest %u of the header", header->digests[named].number);
-                memory_route(r, k, header, xts, taken, others);
-            }
+            /* the key that the reference names, and where it names none, one that no other
+               key of the volume has given */
+            if (named >= 0 && v->nkeys > 1)
+                run_field(r, "key", "the keyring reference names digest %u of the header", header->digests[named].number);
+            memory_route(r, k, header, xts, taken, others);
+        } else if ((what = uncomputed(header))) {
+            run_field(r, "proof", "none: the digest of the header uses %s, which this program does not compute", what);
+            settle(k, V_MEMORY, NULL, "no proof on scene, the candidate list is kept for the lab verifier");
+        } else {
+            settle(k, V_PROVEN, R_MEMORY, "where the search of /proc/kcore finds its schedules, and %s where it does not",
+                   V_MEMORY);
         }
     }
 }
@@ -542,7 +642,8 @@ static void one_volume(struct run *r, struct volume *v, const struct vol *f)
     int have_device, luks, dev = -1, dev_direct = 0, header_failed = 0;
 
     run_title(r, "%s", v->shown);
-    log_tables(r, v, f);
+    if (!r->dry)
+        log_tables(r, v, f);
     type_of_uuid(f->top->uuid, v->type);
     for (i = 0; i < f->nkeys; i++) {
         struct key_result *k = &v->keys[i];
@@ -620,10 +721,21 @@ static void one_volume(struct run *r, struct volume *v, const struct vol *f)
     else if (why.len)
         run_field(r, "header", "%s", str_text(&why));
     str_free(&why);
-    if (dev >= 0) {
+    if (dev >= 0 && r->dry) {
+        /* A preflight copies nothing: the header that the device holds is the one that a run
+           would copy and prove against. */
+        header = on_device;
+        v->has_header = 1;
+        v->header_bytes = luks_backup_size(&header);
+        run_field(r, "header", "LUKS%d on %s, %llu bytes to back up%s", header.version, v->device,
+                  (unsigned long long)v->header_bytes, header.secondary ? ". Its first copy is damaged and the second one is in use" : "");
+        if (!dev_direct)
+            run_field(r, "header", "read through the page cache: the device takes no direct reads");
+    } else if (dev >= 0) {
         back_up_header(r, v, dev, dev_direct, &on_device, &header);
-        close(dev);
     }
+    if (dev >= 0)
+        close(dev);
 
     if (f->not_understood)
         run_field(r, "table", "%s", f->nkeys ? "a further line of a crypt target is not understood"
@@ -825,12 +937,34 @@ static void free_tables(struct dm_table *tabs, size_t ntabs)
     free(tabs);
 }
 
+/* The last word of a run that did not do all of its work, to standard error. Returns the
+   status of the run as far as these say it: 1 with such a word, and 0. */
+static int closing(const struct run *r, int unlisted, int tables_unread, int cut)
+{
+    const char *why = NULL;
+
+    if (r->write_failed)
+        why = "a write or a flush to the destination FAILED, the folder is not complete";
+    else if (r->line_lost)
+        why = r->dry ? "a line of the screen was lost for lack of memory, so it is not whole"
+                     : "a line of triage.txt was lost for lack of memory, so it is not whole";
+    else if (unlisted)
+        why = "the mapped devices could not be listed, so no volume is examined";
+    else if (tables_unread)
+        why = "a table of a mapped device could not be read, its volume is not examined";
+    else if (cut)
+        why = "the run was ended by a signal, and its report says what it did not do";
+    if (why)
+        fprintf(stderr, "keep: %s\n", why);
+    return why != NULL;
+}
+
 int triage_run(const struct triage_options *o)
 {
     char dest[PATH_MAX], path[PATH_MAX], host[256], hostfile[256], started[32], finished[32], stamp[32];
     char secure_boot[16], os[256], err[DM_ERR_LEN], *other;
     unsigned long long kib;
-    struct run run = { .budget = o->budget }, *r = &run;
+    struct run run = { .budget = o->budget, .dry = o->preflight }, *r = &run;
     struct volume *vols = NULL;
     struct dm_table *tabs = NULL;
     struct vol *found = NULL;
@@ -843,7 +977,8 @@ int triage_run(const struct triage_options *o)
     size_t ntabs = 0, nvols = 0, i, k;
     FILE *json;
     char unlocked[160] = "", size_of[32], label[32];
-    int fd, present = 1, no_memory = 0, listed = 1, names = 0, words = 0, tables_unread, readonly = 0, cut;
+    uint64_t room = 0, headers = 0;
+    int fd, present = 1, no_memory = 0, listed = 1, unlisted = 0, names = 0, words = 0, tables_unread, readonly = 0, cut;
 
     /* Keys pass through the memory of this process. Locked memory is not written to the swap
        space of the examined system. */
@@ -890,18 +1025,21 @@ int triage_run(const struct triage_options *o)
     name_file(host, hostfile, sizeof hostfile);
     run_utc(stamp, 1);
     run_utc(started, 0);
-    if (pathf(r->out, "%s/triage_%s_%s", dest, hostfile, stamp) || mkdir(r->out, 0700)) {
-        run_die("cannot create %s/triage_%s_%s: %s", dest, hostfile, stamp, strerror(errno));
-        goto refused;
-    }
-    for (i = 0; i < 3; i++)
-        if (pathf(path, "%s/%s", r->out, i == 0 ? "headers" : i == 1 ? "keys" : "log") || mkdir(path, 0700)) {
-            run_die("cannot create %s: %s", path, strerror(errno));
+    /* A preflight has no folder and no report: it writes nothing. */
+    if (!r->dry) {
+        if (pathf(r->out, "%s/triage_%s_%s", dest, hostfile, stamp) || mkdir(r->out, 0700)) {
+            run_die("cannot create %s/triage_%s_%s: %s", dest, hostfile, stamp, strerror(errno));
             goto refused;
         }
-    if (run_report(r)) {
-        run_die("cannot create %s/triage.txt: %s", r->out, strerror(errno));
-        goto refused;
+        for (i = 0; i < 3; i++)
+            if (pathf(path, "%s/%s", r->out, i == 0 ? "headers" : i == 1 ? "keys" : "log") || mkdir(path, 0700)) {
+                run_die("cannot create %s: %s", path, strerror(errno));
+                goto refused;
+            }
+        if (run_report(r)) {
+            run_die("cannot create %s/triage.txt: %s", r->out, strerror(errno));
+            goto refused;
+        }
     }
 
     sys_lockdown("/sys/kernel/security/lockdown", r->lockdown, sizeof r->lockdown);
@@ -911,6 +1049,8 @@ int triage_run(const struct triage_options *o)
 
     run_title(r, "keep %s", KEEP_VERSION);
     run_say(r, "%s", "");
+    if (r->dry)
+        run_field(r, "preflight", "what a run with these options is expected to meet");
     run_field(r, "host", "%s", host);
     run_field(r, "system", "%s", os[0] ? os : "unknown");
     run_field(r, "kernel", "%s", un.release);
@@ -924,13 +1064,16 @@ int triage_run(const struct triage_options *o)
         size_text(kib * 1024, size_of);
         run_field(r, "memory", "%s", size_of);
     }
-    run_as(r, 0);
-    run_field(r, "started", "%s", started);
-    run_field(r, "output", "%s", r->out);
-    if (statvfs(r->out, &vfs)) {
+    run_as(r, r->dry);
+    if (!r->dry) {
+        run_field(r, "started", "%s", started);
+        run_field(r, "output", "%s", r->out);
+    }
+    if (statvfs(dest, &vfs)) {
         run_field(r, "destination", "%s", where.s);
     } else {
-        size_text((uint64_t)vfs.f_bavail * vfs.f_frsize, size_of);
+        room = (uint64_t)vfs.f_bavail * vfs.f_frsize;
+        size_text(room, size_of);
         run_field(r, "destination", "%s, %s free", where.s, size_of);
     }
     if (unlocked[0])
@@ -941,15 +1084,15 @@ int triage_run(const struct triage_options *o)
        put into a helper device below it (volume.c). */
     if (load_tables(&tabs, &ntabs, &present, &unread, err)) {
         run_mark(r, "volumes", RUN_NOT, "FAILED", "the mapped devices cannot be listed: %s", err);
-        r->write_failed = 1;
         listed = 0;
+        unlisted = 1;
     } else if (!present) {
         run_field(r, "volumes", "none: this kernel has no device-mapper loaded");
         listed = 0;
     } else if (vol_find(tabs, ntabs, &found, &nvols, err)) {
         run_mark(r, "volumes", RUN_NOT, "FAILED", "%s", err);
-        r->write_failed = 1;
         listed = 0;
+        unlisted = 1;
     }
     tables_unread = unread.len || unread.failed;
     if (tables_unread) {
@@ -989,9 +1132,11 @@ int triage_run(const struct triage_options *o)
             free(vols[i].keys);
         free(vols);
         run_mark(r, "volumes", RUN_NOT, "FAILED", "no memory for the %zu volumes: none is examined", nvols);
-        if (written(r->report) || fsync(fileno(r->report)))
-            r->write_failed = 1;
-        fclose(r->report);
+        if (r->report) {
+            if (written(r->report) || fsync(fileno(r->report)))
+                r->write_failed = 1;
+            fclose(r->report);
+        }
         run_free(r);
         run_die("no memory");
         goto refused;
@@ -1017,6 +1162,29 @@ int triage_run(const struct triage_options *o)
     vol_free(found, nvols);
     free_tables(tabs, ntabs);
     keyscan_wipe();
+
+    if (r->dry) {
+        /* What a run writes before an image is the copies of the headers. The keys, the list
+           of the schedules and the report are small beside them. */
+        for (i = 0; i < nvols; i++)
+            headers += vols[i].header_bytes;
+        if (headers > room)
+            run_field(r, "room", "the header backups take %llu bytes and the destination has %llu free",
+                      (unsigned long long)headers, (unsigned long long)room);
+        if (o->nformats)
+            memory_foresee(r, o->formats, o->nformats, room > headers ? room - headers : 0);
+        run_say(r, "%s", "");
+        run_say(r, "preflight: nothing was written");
+        for (i = 0; i < nvols; i++) {
+            free(vols[i].in_use);
+            free(vols[i].keys);
+        }
+        run_free(r);
+        free(vols);
+        free(other);
+        str_free(&where);
+        return closing(r, unlisted, tables_unread, 0);
+    }
 
     /* The keys are done, so the image no longer competes with them for time. */
     if (o->nformats)
@@ -1160,22 +1328,8 @@ int triage_run(const struct triage_options *o)
     free(vols);
     free(other);
     str_free(&where);
-    if (r->write_failed) {
-        fprintf(stderr, "keep: a write or a flush to the destination FAILED, the folder is not complete\n");
+    if (closing(r, unlisted, tables_unread, cut))
         return 1;
-    }
-    if (r->line_lost) {
-        fprintf(stderr, "keep: a line of triage.txt was lost for lack of memory, so it is not whole\n");
-        return 1;
-    }
-    if (tables_unread) {
-        fprintf(stderr, "keep: a table of a mapped device could not be read, its volume is not examined\n");
-        return 1;
-    }
-    if (cut) {
-        fprintf(stderr, "keep: the run was ended by a signal, and its report says what it did not do\n");
-        return 1;
-    }
     run_tell(r, "keep: every file of this run is flushed to the destination");
     if (mem.captured < mem.nimages) {
         fprintf(stderr, "keep: a memory image that was asked for is not there\n");

@@ -1,7 +1,7 @@
 /*
  * keep: finds the keys of the encrypted volumes of an unlocked Linux system, as one static program.
  *
- *   sudo ./keep [-n] [-d DIR] [-b N] [-m [-f FORMAT | -F]]
+ *   sudo ./keep [-p] [-n] [-d DIR] [-b N] [-m [-f FORMAT | -F]]
  *   ./keep -s DUMP [-n] [-d DIR] [FILE...]
  *   ./keep -h | -V
  *
@@ -9,7 +9,13 @@
  *              key can be kept as evidence and proven now. The characteristics of the system
  *              and one verdict per volume are printed, and the keys, the header backups and
  *              the report go into a folder triage_<host>_<time>/ of the destination. Needs
- *              root.
+ *              the capability CAP_SYS_ADMIN, which root has, and for the keys that only
+ *              the memory holds CAP_SYS_RAWIO.
+ * -p           a preflight: say what a run with the same options is expected to meet, and
+ *              write nothing. The system, the capabilities of the process, the open
+ *              volumes with the verdict that is expected of each, and the room that the
+ *              header backups and an image of -m take in the destination. No key is taken,
+ *              no memory is searched and no file is made. Not with -s.
  * -s DUMP      Search a memory dump that exists (raw, LiME, compressed AVML or ELF core) for
  *              AES key schedules, and prove which of them is the volume key of each LUKS
  *              header in the FILEs: header backups, raw images of disks or partitions, or
@@ -63,7 +69,7 @@
 #include <unistd.h>
 
 static const char usage[] =
-    "usage: keep [-n] [-d DIR] [-b N] [-m [-f FORMAT | -F]]\n"
+    "usage: keep [-p] [-n] [-d DIR] [-b N] [-m [-f FORMAT | -F]]\n"
     "       keep -s DUMP [-n] [-d DIR] [FILE...]\n"
     "       keep -h | -V\n";
 
@@ -71,7 +77,7 @@ static const char help[] =
     "keep " KEEP_VERSION "\n"
     "Finds the keys of the encrypted volumes of an unlocked Linux system.\n"
     "\n"
-    "  sudo ./keep [-n] [-d DIR] [-b N] [-m [-f FORMAT | -F]]\n"
+    "  sudo ./keep [-p] [-n] [-d DIR] [-b N] [-m [-f FORMAT | -F]]\n"
     "      For every open dm-crypt volume of this system, decide whether its volume\n"
     "      key can be kept as evidence and proven now. The keys, the header backups\n"
     "      and the report go into a folder triage_<host>_<time>/ of the destination.\n"
@@ -89,6 +95,8 @@ static const char help[] =
     "      that lie as the kernel keeps the two keys of a volume, and that no\n"
     "      header proves, are kept as candidates.\n"
     "\n"
+    "  -p         a preflight: say what a run with the same options is expected to\n"
+    "             meet, and write nothing. No key is taken and no memory is searched\n"
     "  -m         take a memory image of the running system, after the keys\n"
     "  -f FORMAT  the format of the image: lime (default), raw, or avml (compressed)\n"
     "  -F         the image in every format, from one read of the memory. The files\n"
@@ -179,14 +187,14 @@ int main(int argc, char **argv)
     const char *dest = ".", *dump = NULL;
     enum image_format format = IMAGE_LIME;
     unsigned budget = 64;
-    int c, has_budget = 0, memory = 0, has_format = 0, every = 0, plain = 0;
+    int c, has_budget = 0, memory = 0, has_format = 0, every = 0, plain = 0, preflight = 0;
 
     /* A process that is not dumpable leaves no core file, which would hold keys and would be
        written to the examined system (do_coredump in fs/coredump.c), and no other user's
        process can read its memory. */
     prctl(PR_SET_DUMPABLE, 0);
     undisturbed();
-    while ((c = getopt(argc, argv, "+d:b:s:mf:FnhV")) != -1) {
+    while ((c = getopt(argc, argv, "+d:b:s:mf:FnphV")) != -1) {
         switch (c) {
         case 'd':
             dest = optarg;
@@ -213,6 +221,9 @@ int main(int argc, char **argv)
         case 'n':
             plain = 1;
             break;
+        case 'p':
+            preflight = 1;
+            break;
         case 'h':
             fputs(help, stdout);
             return 0;
@@ -227,6 +238,8 @@ int main(int argc, char **argv)
         return wrong("an argument that belongs to no option");
     if (dump && has_budget)
         return wrong("-b belongs to the search of the running system, not to -s");
+    if (dump && preflight)
+        return wrong("-p looks at what a run on the running system would meet, and -s searches a dump");
     if (dump && memory)
         return wrong("-m takes an image of the running system, and -s searches one that exists");
     if ((has_format || every) && !memory)
@@ -239,7 +252,7 @@ int main(int argc, char **argv)
 
         return dump_run(&o);
     } else {
-        struct triage_options o = { .dest = dest, .budget = budget, .plain = plain };
+        struct triage_options o = { .dest = dest, .budget = budget, .plain = plain, .preflight = preflight };
 
         if (memory && every)
             for (c = 0; c < IMAGE_FORMATS; c++)

@@ -188,7 +188,8 @@ int hex_decode(const char *hex, size_t digits, uint8_t *out)
 
         if (hi < 0 || lo < 0)
             return -1;
-        out[i / 2] = (uint8_t)(hi << 4 | lo);
+        if (out)
+            out[i / 2] = (uint8_t)(hi << 4 | lo);
     }
     return 0;
 }

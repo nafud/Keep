@@ -32,4 +32,8 @@ enum run_tone memory_tone(const struct memory_image *m);
    the folder of the run, with what the lab needs beside it to name the kernel. */
 void memory_run(struct run *r, const enum image_format *formats, size_t n, struct memory_result *res);
 
+/* The same for a preflight, which takes no image: the source, and for each of the N formats
+   the room that its image takes of the ROOM bytes that the destination has for the images. */
+void memory_foresee(struct run *r, const enum image_format *formats, size_t n, uint64_t room);
+
 #endif

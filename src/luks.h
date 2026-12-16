@@ -84,6 +84,9 @@ struct luks_copy {                      /* the copy of a header that luks_backup
     int write_failed;                   /* it failed at a write to the file, and not at a read of the device */
 };
 
+/* The size of the file that luks_backup writes for this header. */
+uint64_t luks_backup_size(const struct luks_header *h);
+
 /*
  * Write to out, an empty file, what "cryptsetup luksHeaderBackup" writes for this header: the
  * header and the keyslot area as they are on the device, to a multiple of the page size.

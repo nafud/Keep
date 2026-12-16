@@ -24,7 +24,9 @@
 #              "keep -s DUMP" writes the list of the scanner into keys/ of its folder, shows
 #              no key and ends with the status of the search. Without a header it proves
 #              nothing and keeps the pairs of schedules that lie as the kernel keeps the two
-#              keys of a volume, as candidates
+#              keys of a volume, as candidates. A preflight (-p) is refused without
+#              CAP_SYS_ADMIN like a run, and as root it prints the card of the system and
+#              writes nothing
 #   screen     what a run prints: on a pseudo-terminal the titles bold, the labels cyan and
 #              the verdicts in their colours, with no other escape sequence, and a line of
 #              progress that is written over. None of it with -n, without TERM or with
@@ -366,12 +368,13 @@ options() {
     refused "-F without -m" -F
     refused "-F with -f" -m -f lime -F
     refused "-F with -s" -s fx.lime -F
+    refused "-p with -s" -s fx.lime -p
     refused "the command triage of an earlier version" triage
     refused "the command scan of an earlier version" scan fx.lime
 
     start "$k" -h; rc=$?
     [ "$rc" = 0 ] || { echo "-h: status $rc"; r=1; }
-    for o in '-m ' '-f FORMAT' '-F ' '-s DUMP' '-d DIR' '-b N' '-n ' '-h ' '-V '; do said "^ *$o" "-h"; done
+    for o in '-p ' '-m ' '-f FORMAT' '-F ' '-s DUMP' '-d DIR' '-b N' '-n ' '-h ' '-V '; do said "^ *$o" "-h"; done
     said 'No key is printed' "-h"
     [ -z "$(awk 'length($0) > 80' "$T/opt.txt")" ] || { echo "-h: a line of more than 80 columns"; r=1; }
     for o in 'captured and proven' 'captured, in use' 'captured, not proven' 'needs a memory read' 'live copy only' 'no key needed'; do said "^    $o  " "-h"; done
@@ -439,12 +442,29 @@ options() {
         start "$k" -m -f raw -d out; rc=$?
         [ "$rc" = 1 ] || { echo "a memory image without CAP_SYS_ADMIN: status $rc"; r=1; }
         said '^keep: needs the capability CAP_SYS_ADMIN, which this user does not have here: ' "a memory image without CAP_SYS_ADMIN"
+        start "$k" -p -d out; rc=$?
+        [ "$rc" = 1 ] || { echo "a preflight without CAP_SYS_ADMIN: status $rc"; r=1; }
+        said '^keep: needs the capability CAP_SYS_ADMIN, which this user does not have here: ' "a preflight without CAP_SYS_ADMIN"
     elif have setpriv; then
         ( cd "$T/opt" && setpriv --bounding-set -sys_admin --inh-caps -sys_admin "$k" -d out > "$T/opt.txt" 2>&1 < /dev/null ); rc=$?
         [ "$rc" = 1 ] || { echo "root without CAP_SYS_ADMIN: status $rc"; r=1; }
         said '^keep: needs the capability CAP_SYS_ADMIN, which root does not have here: ' "root without CAP_SYS_ADMIN"
     fi
     [ "$(ls "$T/opt/out" | wc -l)" = 1 ] || { echo "a run without CAP_SYS_ADMIN wrote something"; r=1; }
+    # A preflight looks and writes nothing, so root may make one of this machine: the card
+    # of the system, as whom it runs, and no folder. What it says of volumes and of an image
+    # is checked where there are some (compat-check.sh).
+    if [ "$(id -u)" = 0 ]; then
+        start "$k" -p -m -b 3 -d out; rc=$?
+        [ "$rc" = 0 ] || { echo "a preflight: status $rc"; cat "$T/opt.txt"; r=1; }
+        said '^  preflight    what a run with these options is expected to meet$' "a preflight"
+        said '^  run as       root' "a preflight"
+        said '^  destination  ' "a preflight"
+        said '^memory image$' "a preflight"
+        said '^preflight: nothing was written$' "a preflight"
+        ! grep -q '^  output \|^  started \|^result$\|^finished ' "$T/opt.txt" || { echo "a preflight names a folder, a start or a result"; r=1; }
+        [ "$(ls "$T/opt/out" | wc -l)" = 1 ] && ! ls -d "$T"/opt/triage_* > /dev/null 2>&1 || { echo "a preflight wrote something"; r=1; }
+    fi
     if [ "$(id -u)" != 0 ]; then
         chmod 500 "$T/opt/out"
         start "$k" -s fx.lime -d out; rc=$?

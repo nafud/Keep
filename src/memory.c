@@ -174,9 +174,80 @@ static void beside(struct run *r, struct memory_result *res)
         run_field(r, "symbols", "no System.map found on this system");
 }
 
+/*
+ * The source of an image: what the kernel names as RAM, as far as /proc/kcore offers it. Opens
+ * /proc/kcore as *core and says in two lines what the source holds. Returns 0, or -1 with err.
+ */
+static int source_of(struct run *r, int *core, struct image_source *src, char err[IMAGE_ERR_LEN])
+{
+    char size_of[32], *iomem = NULL;
+
+    err[0] = 0;
+    if ((*core = open("/proc/kcore", O_RDONLY | O_CLOEXEC)) < 0)
+        snprintf(err, IMAGE_ERR_LEN, "/proc/kcore cannot be opened: %s%s", strerror(errno),
+                 run_lacks(r, SYS_CAP_SYS_RAWIO) ? ". The kernel opens it for a process with CAP_SYS_RAWIO" :
+                 !strcmp(r->lockdown, "confidentiality") ? ". Kernel lockdown in the mode confidentiality refuses it" : "");
+    else if (!(iomem = read_text("/proc/iomem", 4 << 20, NULL)))
+        snprintf(err, IMAGE_ERR_LEN, "/proc/iomem cannot be read: %s", strerror(errno));
+    else
+        image_source(iomem, *core, src, err);
+    free(iomem);
+    if (err[0])
+        return -1;
+    size_text(src->bytes, size_of);
+    run_field(r, "source", "/proc/kcore, %zu range%s of RAM, %s", src->nranges, src->nranges == 1 ? "" : "s", size_of);
+    if (src->bytes < src->ram)
+        run_field(r, "not offered", "%llu bytes of the RAM ranges of /proc/iomem are in no segment of /proc/kcore and in no image",
+                  (unsigned long long)(src->ram - src->bytes));
+    return 0;
+}
+
+/*
+ * Whether the destination, with ROOM bytes free, has room for an image of SIZE bytes and
+ * SPARE more. An image that is not, of N that were asked for, is settled as skipped. Beside
+ * other images a compressed one needs the room for the most it can take, so that it cannot
+ * take theirs. Alone it is begun whatever room there is: EXACT says that SIZE is its size, and
+ * not the most.
+ */
+static int has_room(struct run *r, struct memory_image *m, uint64_t room, uint64_t size, int exact, size_t n)
+{
+    if ((!exact && n == 1) || (room >= size && room - size >= SPARE))
+        return 1;
+    settle(r, m, SKIPPED, "the destination has %llu MiB free for it and the image takes %llu MiB",
+           (unsigned long long)(room / MIB), (unsigned long long)(size / MIB));
+    return 0;
+}
+
+void memory_foresee(struct run *r, const enum image_format *formats, size_t n, uint64_t room)
+{
+    char err[IMAGE_ERR_LEN], label[16];
+    struct image_source src = { 0 };
+    size_t i;
+    int core;
+
+    run_title(r, "memory image");
+    if (source_of(r, &core, &src, err))
+        run_field(r, "source", "none: %s", err);
+    for (i = 0; i < n && !err[0]; i++) {
+        struct memory_image m = { .format = formats[i] };
+        int exact;
+        uint64_t size = image_size(m.format, &src, &exact);
+
+        if (!has_room(r, &m, room, size, exact, n))
+            continue;
+        label_of(&m, label);
+        run_field(r, label, "%s%llu MiB, and the destination has %llu MiB free for it", exact ? "" : "at most ",
+                  (unsigned long long)(size / MIB), (unsigned long long)(room / MIB));
+        room = room > size ? room - size : 0;
+    }
+    if (core >= 0)
+        close(core);
+    image_source_free(&src);
+}
+
 void memory_run(struct run *r, const enum image_format *formats, size_t n, struct memory_result *res)
 {
-    char path[PATH_MAX], err[IMAGE_ERR_LEN], size_of[32], label[16], *iomem = NULL;
+    char path[PATH_MAX], err[IMAGE_ERR_LEN], label[16];
     struct image_file files[IMAGE_FORMATS];
     struct memory_image *of[IMAGE_FORMATS];
     struct image_source src = { 0 };
@@ -205,27 +276,11 @@ void memory_run(struct run *r, const enum image_format *formats, size_t n, struc
         return;
     }
 
-    /* the source: what the kernel names as RAM, as far as /proc/kcore offers it */
-    err[0] = 0;
-    if ((core = open("/proc/kcore", O_RDONLY | O_CLOEXEC)) < 0)
-        snprintf(err, sizeof err, "/proc/kcore cannot be opened: %s%s", strerror(errno),
-                 run_lacks(r, SYS_CAP_SYS_RAWIO) ? ". The kernel opens it for a process with CAP_SYS_RAWIO" :
-                 !strcmp(r->lockdown, "confidentiality") ? ". Kernel lockdown in the mode confidentiality refuses it" : "");
-    else if (!(iomem = read_text("/proc/iomem", 4 << 20, NULL)))
-        snprintf(err, sizeof err, "/proc/iomem cannot be read: %s", strerror(errno));
-    else
-        image_source(iomem, core, &src, err);
-    free(iomem);
-    if (err[0]) {
+    if (source_of(r, &core, &src, err)) {
         for (i = 0; i < res->nimages; i++)
             settle(r, &res->images[i], FAILED, "%s", err);
         goto out;
     }
-    size_text(src.bytes, size_of);
-    run_field(r, "source", "/proc/kcore, %zu range%s of RAM, %s", src.nranges, src.nranges == 1 ? "" : "s", size_of);
-    if (src.bytes < src.ram)
-        run_field(r, "not offered", "%llu bytes of the RAM ranges of /proc/iomem are in no segment of /proc/kcore and in no image",
-                  (unsigned long long)(src.ram - src.bytes));
 
     /* each image has its file, where the destination has room for it */
     if (!statvfs(r->out, &vfs))
@@ -235,13 +290,8 @@ void memory_run(struct run *r, const enum image_format *formats, size_t n, struc
         int exact;
         uint64_t size = image_size(m->format, &src, &exact);
 
-        /* Beside other images a compressed one needs the room for the most it can take, so
-           that it cannot take theirs. */
-        if ((exact || res->nimages > 1) && (room < size || room - size < SPARE)) {
-            settle(r, m, SKIPPED, "the destination has %llu MiB free for it and the image takes %llu MiB",
-                   (unsigned long long)(room / MIB), (unsigned long long)(size / MIB));
+        if (!has_room(r, m, room, size, exact, res->nimages))
             continue;
-        }
         snprintf(m->file, sizeof m->file, "memory/memory.%s", image_name(m->format));
         if (pathf(path, "%s/%s", r->out, m->file) || image_open(&files[nfiles], path)) {
             m->file[0] = 0;

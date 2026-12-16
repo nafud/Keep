@@ -19,6 +19,8 @@ struct run_file {
 struct run {
     char out[PATH_MAX];                 /* the folder of this run */
     FILE *report;                       /* triage.txt, which takes every line of the screen */
+    int dry;                            /* a preflight: the run looks at what it would meet and writes nothing,
+                                           so it has no folder and no report */
     int colour;                         /* the screen is a terminal that is given colour */
     int in_place;                       /* the screen is a terminal, where a line of progress is written over */
     size_t progress;                    /* the length of such a line that stands on the screen */

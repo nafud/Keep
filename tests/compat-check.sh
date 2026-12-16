@@ -51,6 +51,13 @@
 #             volume with its key in the keyring as "live copy only", with the capability as
 #             the reason. Without any it must begin nothing (where the guest has setcap and
 #             setpriv)
+#   a preflight, "keep -p": it must write nothing, into the destination or into the page
+#             cache of a device with a header, name for each volume the verdict that the
+#             main run gave it as the one that is expected, and the size of each header
+#             backup as the main run wrote it. With -m -F it must name the source of an
+#             image and, for each format, the room it takes or that it is skipped. As the
+#             user without CAP_SYS_RAWIO it must expect "live copy only" for the volume
+#             with its key in the keyring
 #   asked to end: keep is sent SIGTERM while it searches the memory. It must end the search,
 #             keep the keys of the table all the same, say which key it did not reach, and
 #             write its report and a manifest that verifies, with status 1
@@ -210,6 +217,10 @@ hexsha() { printf '%b' "$(sed 's/../\\x&/g')" | sha256sum | cut -c1-16; }
 # one field of "cryptsetup status" in status.txt: everything after the label
 sfield() { awk -v k="$1" '$0 ~ "^[[:space:]]*" k ":" {sub(/^[^:]*:[[:space:]]*/, ""); print; exit}' "$W/status.txt"; }
 crypts() { dmsetup ls --target crypt | cut -f1 | sort; }
+# the devices that hold the header of a LUKS volume among the mappings
+hdevs() { for n in $(crypts); do cryptsetup status "$n" 2> /dev/null | awk '$1 == "type:" && $2 ~ /^LUKS/ {l = 1} l && $1 == "device:" {print $2}'; done | sort -u; }
+# pblock SCREEN TITLE : the lines of one block of a screen as one line, each fact behind a space
+pblock() { awk -v n="$2" '$0 == n {b = 1; next} /^[^ ]/ || /^$/ {b = 0} b' "$1" | tr -s '\n ' '  '; }
 
 # against FOLDER : the report and the files that keep wrote into FOLDER, against what the
 # tools of this system say of the same mappings (see the head of this script). What differs
@@ -282,7 +293,7 @@ examine() {
     # cache: the system is given time to end that first. On Arch Linux, where it was not, 22
     # pages of a container that had just been opened lay in the cache after the run.
     if command -v udevadm > /dev/null; then udevadm settle 2> /dev/null; fi
-    devs=$(for n in $(crypts); do cryptsetup status "$n" 2> /dev/null | awk '$1 == "type:" && $2 ~ /^LUKS/ {l = 1} l && $1 == "device:" {print $2}'; done | sort -u)
+    devs=$(hdevs)
     for f in $devs; do "$UNIT" forget "$f" || ok=0; done
     ( cd "$dest" && "$KEEP" ) > "$dest/screen.txt" 2>&1; rc=$?
     C=$(ls -d "$dest"/triage_* 2>/dev/null | tail -n 1)
@@ -418,15 +429,71 @@ capuser() {
         [ "$(cfield "$c" kc_l2 note)" = "the kernel refused the read of /proc/kcore, which it opens for a process with CAP_SYS_RAWIO" ] && [ ! -e "$c/keys/kc_l2.vk" ] ||
         echo "without CAP_SYS_RAWIO kc_l2 is \"$(cfield "$c" kc_l2 verdict)\", $(cfield "$c" kc_l2 note)"
     (cd "$c" 2>/dev/null && sha256sum -c --quiet manifest.sha256 >/dev/null 2>&1) || echo "the manifest of the run without CAP_SYS_RAWIO does not verify"
+    # and the preflight of that user expects what the run gave
+    mkdir "$d/pre" && chown 65534:65534 "$d/pre"
+    asuser "$d/keep" -p -d "$d/pre" > "$d/pre.txt" 2>&1; rc=$?
+    [ "$rc" = 0 ] && [ -z "$(ls -A "$d/pre")" ] || echo "the preflight without CAP_SYS_RAWIO: status $rc, or something was written"
+    pblock "$d/pre.txt" kc_l2 | grep -q ' expected live copy only, the kernel refused the read of /proc/kcore, which it opens for a process with CAP_SYS_RAWIO ' ||
+        echo "the preflight without CAP_SYS_RAWIO does not expect live copy only for kc_l2"
+    pblock "$d/pre.txt" kc_l1 | grep -q ' expected captured and proven, ' || echo "the preflight without CAP_SYS_RAWIO does not expect the key of kc_l1"
 }
 if command -v setcap > /dev/null && command -v setpriv > /dev/null; then
     if capuser > "$W/capuser.txt" 2>&1 && [ ! -s "$W/capuser.txt" ]; then
-        echo "PASS   a user who is not root, with the capabilities on the file of the program: with CAP_SYS_ADMIN, CAP_SYS_RAWIO, CAP_DAC_READ_SEARCH and CAP_IPC_LOCK the verdicts, the keys and the header backups of the run as root, in files of that user. Without CAP_SYS_RAWIO the key of kc_l1 is proven and kc_l2 is live copy only. Without a capability nothing is begun"
+        echo "PASS   a user who is not root, with the capabilities on the file of the program: with CAP_SYS_ADMIN, CAP_SYS_RAWIO, CAP_DAC_READ_SEARCH and CAP_IPC_LOCK the verdicts, the keys and the header backups of the run as root, in files of that user. Without CAP_SYS_RAWIO the key of kc_l1 is proven and kc_l2 is live copy only, which its preflight expects. Without a capability nothing is begun"
     else
-        echo "FAIL   a user who is not root, with the capabilities on the file of the program"; sed 's/^/       /' "$W/capuser.txt" "$CAPDIR"/full.txt "$CAPDIR"/part.txt 2>/dev/null; PASS=0
+        echo "FAIL   a user who is not root, with the capabilities on the file of the program"; sed 's/^/       /' "$W/capuser.txt" "$CAPDIR"/full.txt "$CAPDIR"/part.txt "$CAPDIR"/pre.txt 2>/dev/null; PASS=0
     fi
 else
     echo "SKIP   no setcap or no setpriv, the program is not run as a user with capabilities"
+fi
+
+# The preflight, which looks at what a run would meet and writes nothing. The main run has
+# met it, so what the preflight expects of each volume is held against the verdict of that
+# run, and the size it names for a header backup against the file that was written. It reads
+# a header as the run does, past the page cache, so no page of a device with a header may lie
+# there after it.
+preflight() {
+    local d=$W/pre rc n f v devs
+    mkdir "$d" "$d/dest" "$d/mem"
+    if command -v udevadm > /dev/null; then udevadm settle 2> /dev/null; fi
+    devs=$(hdevs)
+    for f in $devs; do "$UNIT" forget "$f" || echo "the cache of $f could not be let go"; done
+    "$KEEP" -p -d "$d/dest" > "$d/screen.txt" 2>&1; rc=$?
+    for f in $devs; do
+        n=$("$UNIT" cached "$f" 2>&1)
+        case $n in "0 of "*) ;; *) echo "in the page cache after the preflight, $f: $n" ;; esac
+    done
+    [ "$rc" = 0 ] || echo "status $rc, not 0"
+    [ -z "$(ls -A "$d/dest")" ] || echo "the preflight wrote into the destination: $(ls -A "$d/dest")"
+    grep -q '^preflight: nothing was written$' "$d/screen.txt" || echo "the screen does not end with the word that nothing was written"
+    ! grep -q '^  output \|^  started \|key file\|^result$' "$d/screen.txt" || echo "the screen names a folder, a key file or a result"
+    tr -s '\n ' '  ' < "$d/screen.txt" | grep -q ' run as root, with CAP_SYS_ADMIN, CAP_SYS_RAWIO, CAP_DAC_READ_SEARCH and CAP_IPC_LOCK ' ||
+        echo "the screen does not name the user and the capabilities"
+    for n in kc_l2 kc_l1 No kc_null; do
+        v=$(cfield "$O" "$n" verdict)
+        pblock "$d/screen.txt" "$n" | grep -q " expected $v, " || echo "$n: the run gave \"$v\", and the preflight says:$(pblock "$d/screen.txt" "$n" | sed 's/.* expected / expected /')"
+    done
+    for n in kc_l2 kc_l1; do
+        pblock "$d/screen.txt" "$n" | grep -q " header LUKS[12] on $(cfield "$O" "$n" device), $(stat -c %s "$O/headers/$n.hdr") bytes to back up " ||
+            echo "$n: the preflight does not name the header backup of $(stat -c %s "$O/headers/$n.hdr") bytes"
+    done
+    pblock "$d/screen.txt" kc_l2 | grep -q ' search /proc/kcore opens for the search for AES schedules ' || echo "kc_l2: no line that /proc/kcore opens"
+    # with images: the source, and each format with its room or as skipped
+    "$KEEP" -p -m -F -d "$d/mem" > "$d/mem.txt" 2>&1; rc=$?
+    [ "$rc" = 0 ] && [ -z "$(ls -A "$d/mem")" ] || echo "the preflight with -m -F: status $rc, or something was written"
+    pblock "$d/mem.txt" "memory image" | grep -q ' source /proc/kcore, [0-9]* ranges\{0,1\} of RAM, ' || echo "the preflight with -m -F names no source"
+    for f in lime raw avml; do
+        pblock "$d/mem.txt" "memory image" | grep -q " memory\\.$f \\(at most \\)\\{0,1\\}[0-9]* MiB, and the destination has [0-9]* MiB free for it \\| memory\\.$f skipped, the destination has " ||
+            echo "the preflight with -m -F says nothing of memory.$f"
+    done
+    if [ -n "${KEEP_SAN:-}" ]; then
+        "$KEEP_SAN" -p -m -d "$d/mem" > "$d/san.txt" 2>&1 || { echo "the build with the sanitizers:"; cat "$d/san.txt"; }
+    fi
+}
+if preflight > "$W/preflight.txt" 2>&1 && [ ! -s "$W/preflight.txt" ]; then
+    echo "PASS   a preflight (-p): nothing written, into the destination or into the page cache of a device with a header. For each of the four volumes it expects the verdict that the run gave, and names the header backups by their size. With -m -F the source of an image and each format with its room${KEEP_SAN:+, also with the sanitizers}"
+else
+    echo "FAIL   a preflight (-p)"; sed 's/^/       /' "$W/preflight.txt" "$W/pre/screen.txt" "$W/pre/mem.txt" 2>/dev/null; PASS=0
 fi
 
 # A run that is asked to end while it searches the memory. The list of the schedules is made

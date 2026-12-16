@@ -548,9 +548,16 @@ int luks_read_at(int fd, uint64_t base, struct luks_header *h, char err[LUKS_ERR
     return r;
 }
 
+uint64_t luks_backup_size(const struct luks_header *h)
+{
+    uint64_t page = (uint64_t)sysconf(_SC_PAGESIZE);
+
+    return (h->area + page - 1) / page * page;
+}
+
 int luks_backup(int fd, const struct luks_header *h, int out, struct luks_copy *copy, char err[LUKS_ERR_LEN])
 {
-    uint64_t page = (uint64_t)sysconf(_SC_PAGESIZE), total = (h->area + page - 1) / page * page, off;
+    uint64_t total = luks_backup_size(h), off;
     struct hash_ctx hash;
     struct source s;
     void *aligned = NULL;

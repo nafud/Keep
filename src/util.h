@@ -40,7 +40,9 @@ void unescape_octal(char *s);
 /* A size for a reader: in GiB or MiB with two decimals, rounded, and below a MiB in bytes. */
 void size_text(uint64_t bytes, char out[32]);
 
-int hex_decode(const char *hex, size_t digits, uint8_t *out);  /* 0, or -1 for another character */
+/* 0, or -1 for another character or an odd number of digits. Without OUT the text is only
+   looked at, and no byte of it is made. */
+int hex_decode(const char *hex, size_t digits, uint8_t *out);
 void hex_encode(const uint8_t *p, size_t n, char *out);        /* 2 * n digits and a zero byte */
 
 /*
