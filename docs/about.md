@@ -25,7 +25,7 @@ These approaches leave the moment at the scene open. With the lab tools, the exa
 - **The key behind a keyring reference.** Keep searches the memory of the running system for key schedules with an exact test and pairs the two halves of an XTS key by the position in which the kernel keeps them. It needs no debugger and no kernel module. See [A key in the keyring is still in memory](#memory).
 - **Proof from a memory image alone.** An image can hold the digests of a LUKS2 header. From such an image, with no disk at hand, Keep proved the volume key on seven systems. See [A header can lie in memory too](#header).
 - **An image that does not overwrite what it has yet to read.** Keep writes its image past the page cache. See [An image that does not overwrite what it reads](#direct).
-- **One file, checked against cryptsetup.** Keep is one static program that starts no other. Its output is compared with what `cryptsetup` and `dmsetup` report for the same volumes on twelve systems. See [Tested on](#tested).
+- **One file, checked against cryptsetup.** Keep is one static program that starts no other. Its output is compared with what `cryptsetup` and `dmsetup` report for the same volumes on thirteen systems. See [Tested on](#tested).
 
 On Tails 7.18, with Secure Boot on and the kernel in lockdown mode `integrity`, a single run of 21 s took the key of the Persistent Storage, proved it and wrote a memory image of 3.98 GiB. After shutdown, `cryptsetup` on another machine opened the image of the stick with that key and without the passphrase. [Usage](usage.md#keys) shows the screen of that run.
 
@@ -138,9 +138,9 @@ Every statement on these pages about a kernel, a cryptsetup release or a distrib
 
 ## Tested on { #tested }
 
-Keep was run on the following x86-64 systems, on kernels from 4.18 to 7.3.
+Keep was run on the following systems, on kernels from 4.18 to 7.3. One of them is arm64 and the others are x86-64.
 
-**By the check.** The pipeline runs `tests/compat-check.sh` with version 2.0 in a guest booted from the cloud image of each distribution and on its own two runners. The check uses volumes made from known keys, compares every result with `cryptsetup` and `dmsetup`, and takes memory images. On openSUSE Leap 16.1 the part with LUKS2 integrity was not run.
+**By the check.** The pipeline runs `tests/compat-check.sh` in a guest booted from the cloud image of each distribution and on its own three runners. The check uses volumes made from known keys, compares every result with `cryptsetup` and `dmsetup`, and takes memory images. Every system but the arm64 runner passed it with version 2.0, and every system passed it with version 2.1 while that version was developed. On openSUSE Leap 16.1 the part with LUKS2 integrity was not run, and neither was the part of 2.1 with a user who is not root.
 
 <table>
 <colgroup><col style="width: 38%"><col style="width: 42%"><col style="width: 20%"></colgroup>
@@ -156,8 +156,9 @@ Keep was run on the following x86-64 systems, on kernels from 4.18 to 7.3.
 <tr><td>Rocky Linux 10.3</td><td>6.12.0-264.16.1.el10_3.x86_64</td><td>2.8.6</td></tr>
 <tr><td>openSUSE Leap 16.1</td><td>6.12.0-160100.9-default</td><td>2.8.4</td></tr>
 <tr><td>Arch Linux</td><td>7.3.4-arch1-2</td><td>2.8.9</td></tr>
-<tr><td>Ubuntu 24.04.5, runner</td><td>7.0.0-1020-azure</td><td>2.7.0</td></tr>
-<tr><td>Ubuntu 22.04.5, runner</td><td>6.8.0-1070-azure</td><td>2.4.3</td></tr>
+<tr><td>Ubuntu 24.04.5, runner</td><td>7.0.0-1018-aws</td><td>2.7.0</td></tr>
+<tr><td>Ubuntu 22.04.5, runner</td><td>6.8.0-1073-azure</td><td>2.4.3</td></tr>
+<tr><td>Ubuntu 24.04.5, arm64 runner</td><td>7.0.0-1020-azure</td><td>2.7.0</td></tr>
 </tbody>
 </table>
 
@@ -176,7 +177,7 @@ Keep was run on the following x86-64 systems, on kernels from 4.18 to 7.3.
 </tbody>
 </table>
 
-The runs met four XTS drivers of the kernel, namely `xts-aes-aesni`, `xts-aes-vaes-avx2`, `xts-aes-vaes-avx512` and `xts-aes-vaes-avx10_512`. With each of them the two halves of the key lay 496 bytes apart.
+The runs on x86-64 met four XTS drivers of the kernel, namely `xts-aes-aesni`, `xts-aes-vaes-avx2`, `xts-aes-vaes-avx512` and `xts-aes-vaes-avx10_512`. With each of them the two halves of the key lay 496 bytes apart. The kernel of the arm64 runner chose `xts-aes-ce`, and Keep found the key there by the layout of that driver.
 
 ## Version 1 and version 2 { #versions }
 

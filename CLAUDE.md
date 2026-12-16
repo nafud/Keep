@@ -380,6 +380,12 @@ sha256sum keep          # for the notes of the examination
   `5cc732729ca0b1ca1a68a343231ef112b564bf19fb35005d679a070dc40f9167`. A commit that changes
   neither `src/`, the scanner nor the `Makefile` builds that file again. A build with another
   compiler or another musl was not compared with it.
+- The program of 2.1 is that of commit `dc07386`. The job `build` gave there `keep` with the
+  SHA-256 `86dcdd672fb0a231dbcf386c5151cf1217de0602add7a2c4c020889d9161344a` and `keep-arm64`
+  with `dafac5df1adf880a6126285292b45d0876d1f0e2e862261236d15c6e7f124c3f`, and the commit
+  after it, which changes no source, gave both files again: each on a runner of its
+  architecture, with gcc 13.3.0-6ubuntu2~24.04.1 and musl-dev 1.2.4-2 of Ubuntu 24.04. The
+  file for arm64 was built on no other machine.
 - The examined system needs nothing installed: the program uses no `dmsetup`, no `cryptsetup`
   and no shell of that system.
 
@@ -1321,6 +1327,44 @@ the ten guests and on both runner images (the pipeline of commit `4651f09`):
   The build with the sanitizers read the LiME image in 115 s and the raw one in 120 s. Both
   outputs were read line by line.
 
+2.1 was run by the same check while it was written. Its last change to the program, the
+line `in use` and the word of one refusal, came after the last run that passed as a whole:
+
+- The pipeline of commit `c26feb8` ran the program with its four additions. Nine guests
+  ended with `RESULT: PASS`, each with 26 `PASS` and no other line, with the kernels and the
+  cryptsetup of "Systems checked", and so did the three runner images, with the build with
+  the sanitizers at the same places and no part skipped: 25 `PASS` on `ubuntu-24.04`
+  (kernel 7.0.0-1018-aws), 24 on `ubuntu-22.04` (6.8.0-1073-azure, cryptsetup 2.4.3) and 25
+  on `ubuntu-24.04-arm`. The self-test and the unit checks, with AVML, had 183 `PASS` and no
+  other line on x86-64 and on arm64.
+- The arm64 runner is Ubuntu 24.04.5 with the kernel 7.0.0-1020-azure, cryptsetup 2.7.0 and
+  16 GiB of memory, and its kernel chose `xts-aes-ce`. The LUKS2 volume with its key in the
+  keyring got `captured and proven` on the memory route, which is the pairing at the
+  distance of that layout on a kernel that runs. The user with capabilities, the preflight,
+  the tokens, LVM, integrity and the volume in re-encryption passed as on x86-64. The LiME
+  image of `keep` had 17169547424 bytes in 5 ranges and was read in 112 s, and in 562 s by
+  the build with the sanitizers. The compressed image had 6380145195 bytes for 17119215616
+  bytes of memory, read in 60 s. No page of an image lay in the page cache after a run.
+  Searched with no file, the image gave both volume keys. The image of AVML for arm64 held
+  16263577600 bytes of memory. An image whose read was ended held the first 8388608 bytes.
+- On the runner `ubuntu-24.04` the raw image of 17951621120 bytes was read in 73 s and the
+  compressed image of 10146939293 bytes in 49 s. On `ubuntu-22.04` the LiME image of
+  17174331584 bytes was read in 92 s.
+- The guest of openSUSE Leap 16.1 did not start in that run: its image could not be fetched
+  (see "The pipeline and the page"). Its last run is that of commit `c570e03`, the program
+  with the capabilities and the preflight and without the layouts of arm64 and the tokens:
+  22 `PASS` and two `SKIP`, the part with integrity and the user with capabilities.
+- Commit `dc07386` has the program as 2.1 has it. On nine guests 25 parts passed and one
+  failed, by a fault of the check and not of the program: the new case for a user with
+  `CAP_SYS_ADMIN` alone looked for the line of the failed list without the comma that the
+  screen has behind `FAILED`. The program had named the list as failed and ended with
+  status 1, as the output shows. The screens that the check prints behind its result were
+  read on the guest of Debian 12: the main run, the two preflights, the user without
+  `CAP_SYS_RAWIO`, and the runs with integrity and on the volume in re-encryption. The
+  runs of the runner images of that commit were ended by the next push before their end.
+- The run of the corrected check had not ended when 2.1 went to `main`: the author's
+  word was that the runs on the other systems are no condition of it.
+
 The tables of both kinds of volume were first seen on a guest emulated on the workstation
 (Ubuntu 24.04.5, kernel 6.8.0-147-generic, cryptsetup 2.7.0), and `compat-check.sh` passed
 there with every part. On that guest `tests/keep-unit` gave the list, the tables, the UUIDs and
@@ -2177,40 +2221,43 @@ from each the disk byte for byte and prove both keys.
 
 ## Systems checked
 
-`compat-check.sh` passed with `keep` 2.0 on these x86-64 systems, each with memory images.
-A row names the kernel and the cryptsetup of the latest run it stands for, and the XTS driver
-that the kernel chose in that run. The driver follows the processor of the machine behind the
+`compat-check.sh` passed on these systems, each with memory images: with `keep` 2.0 on the
+twelve x86-64 systems, and with 2.1 as it was at the commit that the last column names (see
+"Where it has run"). A row names the kernel and the cryptsetup of the latest run that passed,
+and the XTS driver that the kernel chose in that run. The driver follows the processor of the machine behind the
 runner, which a guest under KVM sees as its own: the guests of Debian 13, AlmaLinux 10.3,
 Rocky Linux 10.3 and openSUSE Leap 16.1 each used `xts-aes-vaes-avx2` in one run and
 `xts-aes-vaes-avx10_512` in others, and those of Fedora 45 and Arch Linux
 `xts-aes-vaes-avx512` in some runs and `xts-aes-vaes-avx2` in another. The first ten are guests
 that `distros.yml` boots from the cloud images of `tests/compat-images.txt`, under KVM with BIOS
-boot, so lockdown is `none` on all of them. The last two are the runner images of
-`checks.yml`. The machine behind a runner image differs from run to run and with it the
+boot, so lockdown is `none` on all of them. The last three are the runner images of
+`checks.yml`, the third for arm64. The machine behind a runner image differs from run to run and with it the
 kernel and the XTS driver: the image `ubuntu-24.04` had `xts-aes-vaes-avx2` in one run and
 `xts-aes-vaes-avx512` in the next. The outputs are kept as artifacts of the pipeline.
 
 | System | Kernel | cryptsetup | Key option | XTS driver | `keep` |
 |---|---|---|---|---|---|
-| Debian 13 | 6.12.117+deb13-amd64 | 2.7.5 | `--volume-key-file` | `xts-aes-vaes-avx10_512` | 2.0 |
-| Debian 12 | 6.1.0-56-amd64 | 2.6.1 | `--volume-key-file` | `xts-aes-aesni` | 2.0 |
-| Ubuntu 26.04.1 | 7.0.0-43-generic | 2.8.4 | `--volume-key-file` | `xts-aes-vaes-avx512` | 2.0 |
-| Ubuntu 24.04.5 | 6.8.0-147-generic | 2.7.0 | `--volume-key-file` | `xts-aes-aesni` | 2.0 |
-| Fedora 45 | 7.2.11-300.fc45.x86_64 | 2.8.9 | `--volume-key-file` | `xts-aes-vaes-avx512` | 2.0 |
-| AlmaLinux 10.3 | 6.12.0-264.16.1.el10_3.x86_64 | 2.8.6 | `--volume-key-file` | `xts-aes-vaes-avx10_512` | 2.0 |
-| AlmaLinux 9.9 | 5.14.0-741.22.1.el9_9.x86_64 | 2.8.6 | `--volume-key-file` | `xts-aes-aesni` | 2.0 |
-| Rocky Linux 10.3 | 6.12.0-264.16.1.el10_3.x86_64 | 2.8.6 | `--volume-key-file` | `xts-aes-vaes-avx10_512` | 2.0 |
-| openSUSE Leap 16.1, Build3.23 | 6.12.0-160100.9-default | 2.8.4 | `--volume-key-file` | `xts-aes-vaes-avx10_512` | 2.0, without the part with integrity |
-| Arch Linux, image of 2026-11-15 | 7.3.4-arch1-2 | 2.8.9 | `--volume-key-file` | `xts-aes-vaes-avx512` | 2.0 |
-| Ubuntu 24.04.5, runner image | 7.0.0-1020-azure | 2.7.0 | `--volume-key-file` | `xts-aes-vaes-avx512` | 2.0, also the build with the sanitizers |
-| Ubuntu 22.04.5, runner image | 6.8.0-1070-azure | 2.4.3 | `--master-key-file` | `xts-aes-aesni` | 2.0, also the build with the sanitizers |
+| Debian 13 | 6.12.117+deb13-amd64 | 2.7.5 | `--volume-key-file` | `xts-aes-vaes-avx10_512` | 2.0, 2.1 at `c26feb8` |
+| Debian 12 | 6.1.0-56-amd64 | 2.6.1 | `--volume-key-file` | `xts-aes-aesni` | 2.0, 2.1 at `c26feb8` |
+| Ubuntu 26.04.1 | 7.0.0-43-generic | 2.8.4 | `--volume-key-file` | `xts-aes-vaes-avx512` | 2.0, 2.1 at `c26feb8` |
+| Ubuntu 24.04.5 | 6.8.0-147-generic | 2.7.0 | `--volume-key-file` | `xts-aes-aesni` | 2.0, 2.1 at `c26feb8` |
+| Fedora 45 | 7.2.11-300.fc45.x86_64 | 2.8.9 | `--volume-key-file` | `xts-aes-vaes-avx512` | 2.0, 2.1 at `c26feb8` |
+| AlmaLinux 10.3 | 6.12.0-264.16.1.el10_3.x86_64 | 2.8.6 | `--volume-key-file` | `xts-aes-vaes-avx10_512` | 2.0, 2.1 at `c26feb8` |
+| AlmaLinux 9.9 | 5.14.0-741.22.1.el9_9.x86_64 | 2.8.6 | `--volume-key-file` | `xts-aes-aesni` | 2.0, 2.1 at `c26feb8` |
+| Rocky Linux 10.3 | 6.12.0-264.16.1.el10_3.x86_64 | 2.8.6 | `--volume-key-file` | `xts-aes-vaes-avx10_512` | 2.0, 2.1 at `c26feb8` |
+| openSUSE Leap 16.1, Build3.49 | 6.12.0-160100.9-default | 2.8.4 | `--volume-key-file` | `xts-aes-vaes-avx10_512` | 2.0 with Build3.23, 2.1 at `c570e03`, without the part with integrity and, with 2.1, without the user with capabilities |
+| Arch Linux, image of 2026-11-15 | 7.3.4-arch1-2 | 2.8.9 | `--volume-key-file` | `xts-aes-vaes-avx512` | 2.0, 2.1 at `c26feb8` |
+| Ubuntu 24.04.5, runner image | 7.0.0-1018-aws | 2.7.0 | `--volume-key-file` | `xts-aes-vaes-avx512` | 2.0, 2.1 at `c26feb8`, also the build with the sanitizers |
+| Ubuntu 22.04.5, runner image | 6.8.0-1073-azure | 2.4.3 | `--master-key-file` | `xts-aes-aesni` | 2.0, 2.1 at `c26feb8`, also the build with the sanitizers |
+| Ubuntu 24.04.5, runner image for arm64 | 7.0.0-1020-azure | 2.7.0 | `--volume-key-file` | `xts-aes-ce` | 2.1 at `c26feb8`, also the build with the sanitizers |
 
 The key option is the one that the check gives `cryptsetup open --test-passphrase`, which
 holds the proof of `keep` against cryptsetup. `keep` itself uses no cryptsetup.
 
 On every one of the ten guests the on-scene pairing of the XTS halves found the key, with each of
 the four XTS drivers that the runs met: `xts-aes-aesni`, `xts-aes-vaes-avx2`,
-`xts-aes-vaes-avx512` and `xts-aes-vaes-avx10_512`. Debian keeps a placeholder as
+`xts-aes-vaes-avx512` and `xts-aes-vaes-avx10_512`. On the arm64 runner it found the key
+with `xts-aes-ce`. Debian keeps a placeholder as
 `System.map`, and the Arch image has none, so no symbol table is kept beside the image there.
 
 Linux Mint has no cloud image and is not in the list: `compat-check.sh` has not run there.
