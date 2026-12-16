@@ -12,6 +12,7 @@
 
 #define LUKS_ERR_LEN 256
 #define LUKS_MAX_DIGESTS 8              /* LUKS2_DIGEST_MAX of cryptsetup */
+#define LUKS_MAX_TOKENS 32              /* LUKS2_TOKENS_MAX */
 /*
  * The most iterations of a digest that are computed. cryptsetup makes a digest to cost 125 ms
  * on the machine that formats (LUKS_MKD_ITERATIONS_MS in lib/luks1/luks.h and
@@ -37,6 +38,30 @@ struct luks_digest {                    /* PBKDF2 of a volume key, as the header
     char cipher[72];                    /* of the data that key encrypts, as aes-xts-plain64, or empty */
 };
 
+/*
+ * A member of "tokens" in the metadata of LUKS2. A token says how the passphrase of its
+ * keyslots is had without a person who types it: from a TPM, a security key, a smart card or
+ * a server. cryptsetup knows the tokens 0 to 31 by those names, and each has a type and a list
+ * of keyslots (hdr_dump_tokens and LUKS2_token_validate of cryptsetup 2.3.7, 2.7.0 and 2.8.1).
+ * The rest is the matter of the program that wrote it. Of that, the conditions of a token of
+ * systemd for a TPM are read, as tpm2_make_luks2_json of systemd 249, 255 and 258 writes them:
+ * the PCRs of "tpm2-pcrs" and of "tpm2_pubkey_pcrs", and whether "tpm2_pcrlock" and "tpm2-pin"
+ * are true.
+ */
+struct luks_token {
+    unsigned number;                    /* the number that names it in the metadata */
+    char type[65];                      /* as the header has it, at most 64 bytes of it */
+    uint32_t keyslots;                  /* bit n: it is for keyslot n */
+    int tpm2;                           /* the type is systemd-tpm2, and what follows is what it states */
+    uint32_t pcrs, signed_pcrs;         /* bit n: PCR n is named */
+    int pcrlock, pin;
+};
+
+struct luks_tokens {
+    size_t n;
+    struct luks_token list[LUKS_MAX_TOKENS];    /* by their numbers */
+};
+
 struct luks_header {
     int version;                        /* 1 or 2 */
     int secondary;                      /* LUKS2: the second copy is the one in use */
@@ -45,6 +70,7 @@ struct luks_header {
     uint64_t zero_from, zero_to;        /* LUKS1: a stretch that a backup holds as zeros */
     size_t ndigests;
     struct luks_digest digests[LUKS_MAX_DIGESTS];
+    struct luks_tokens tokens;          /* LUKS2 */
 };
 
 /*

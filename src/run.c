@@ -16,6 +16,7 @@
  */
 #include "run.h"
 #include "hash.h"
+#include "luks.h"
 #include "sys.h"
 #include "util.h"
 
@@ -619,6 +620,78 @@ void run_json(FILE *f, const char *s)
         json_text(f, s);
         fputc('"', f);
     }
+}
+
+/* A list of the numbers of a set, bit n for the number n, with SEP between them: at most 32
+   numbers of two digits, so 128 bytes hold it. */
+static const char *numbers(char out[128], uint32_t set, const char *sep)
+{
+    size_t at = 0;
+    unsigned n;
+
+    out[0] = 0;
+    for (n = 0; n < 32; n++)
+        if (set & 1u << n)
+            at += (size_t)snprintf(out + at, 128 - at, "%s%u", at ? sep : "", n);
+    return out;
+}
+
+/* "NAME n" for one number, "NAMEs n, n" for several, "no NAME" for none. */
+static void counted(char out[160], const char *name, uint32_t set, const char *sep)
+{
+    char list[128];
+
+    if (!set)
+        snprintf(out, 160, "no %s", name);
+    else
+        snprintf(out, 160, "%s%s %s", name, set & (set - 1) ? "s" : "", numbers(list, set, sep));
+}
+
+void run_tokens(struct run *r, const struct luks_tokens *tokens)
+{
+    char label[32], keyslots[160], pcrs[160], by_key[160];
+    size_t i;
+
+    for (i = 0; i < tokens->n; i++) {
+        const struct luks_token *t = &tokens->list[i];
+
+        snprintf(label, sizeof label, "token %u", t->number);
+        counted(keyslots, "keyslot", t->keyslots, ", ");
+        if (!t->tpm2) {
+            run_field(r, label, "%s, %s", t->type, keyslots);
+            continue;
+        }
+        counted(pcrs, "PCR", t->pcrs, "+");
+        counted(by_key, "PCR", t->signed_pcrs, "+");
+        run_field(r, label, "%s, %s, %s%s%s%s, %s", t->type, keyslots, pcrs, t->signed_pcrs ? ", signed " : "",
+                  t->signed_pcrs ? by_key : "", t->pcrlock ? ", pcrlock" : "", t->pin ? "with a PIN" : "no PIN");
+    }
+}
+
+void run_json_tokens(FILE *f, const struct luks_tokens *tokens)
+{
+    char list[128];
+    size_t i;
+
+    if (!tokens) {
+        fputs("\"tokens\": null", f);
+        return;
+    }
+    fputs("\"tokens\": [", f);
+    for (i = 0; i < tokens->n; i++) {
+        const struct luks_token *t = &tokens->list[i];
+
+        fprintf(f, "%s{\"token\": %u, \"type\": ", i ? ", " : "", t->number);
+        run_json(f, t->type);
+        fprintf(f, ", \"keyslots\": [%s]", numbers(list, t->keyslots, ", "));
+        if (t->tpm2) {
+            fprintf(f, ", \"tpm2_pcrs\": [%s]", numbers(list, t->pcrs, ", "));
+            fprintf(f, ", \"tpm2_signed_pcrs\": [%s], \"tpm2_pcrlock\": %s, \"tpm2_pin\": %s",
+                    numbers(list, t->signed_pcrs, ", "), t->pcrlock ? "true" : "false", t->pin ? "true" : "false");
+        }
+        fputc('}', f);
+    }
+    fputc(']', f);
 }
 
 void run_free(struct run *r)

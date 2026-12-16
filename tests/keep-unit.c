@@ -10,6 +10,9 @@
  *   keep-unit pbkdf2 NAME KEY SALT ITERATIONS LENGTH    KEY and SALT in hexadecimal
  *   keep-unit json                              the JSON text of standard input, written anew
  *   keep-unit luks FILE                         what the LUKS header at the start of FILE says
+ *   keep-unit tokens FILE                       the tokens of that header: the lines of the
+ *                                               screen of a run, and then the member of a
+ *                                               report as a JSON text of one line
  *   keep-unit luks-backup FILE OUT              the copy of that header, as luksHeaderBackup,
  *                                               its size and its SHA-256, the way FILE was read
  *                                               and OUT written, and how many pages of OUT lay
@@ -338,6 +341,24 @@ static int cmd_luks(const char *path)
         printf("the key of digest %u: %zu bytes, cipher %s\n", h.digests[i].number, h.digests[i].key_bytes,
                h.digests[i].cipher[0] ? h.digests[i].cipher : "unknown");
     close(fd);
+    return 0;
+}
+
+static int cmd_tokens(const char *path)
+{
+    struct luks_header h;
+    struct run r;
+    int fd = open_header(path, &h);
+
+    if (fd < 0)
+        return 1;
+    close(fd);
+    memset(&r, 0, sizeof r);
+    run_screen(&r, 1);
+    run_tokens(&r, &h.tokens);
+    putchar('{');
+    run_json_tokens(stdout, &h.tokens);
+    puts("}");
     return 0;
 }
 
@@ -929,6 +950,8 @@ int main(int argc, char **argv)
         return cmd_json();
     if (argc == 3 && !strcmp(argv[1], "luks"))
         return cmd_luks(argv[2]);
+    if (argc == 3 && !strcmp(argv[1], "tokens"))
+        return cmd_tokens(argv[2]);
     if (argc == 4 && !strcmp(argv[1], "luks-backup"))
         return cmd_luks_backup(argv[2], argv[3]);
     if (argc == 4 && !strcmp(argv[1], "luks-prove"))
@@ -1012,7 +1035,7 @@ int main(int argc, char **argv)
         return cmd_volumes(argc - 2, argv + 2);
     if ((argc == 3 || argc == 4) && !strcmp(argv[1], "dm-table"))
         return cmd_dm_table(argc == 4 ? argv[3] : NULL, argv[2]);
-    fprintf(stderr, "usage: keep-unit [plain] selftest | cpu | hash NAME | pbkdf2 NAME KEY SALT ITERATIONS LENGTH | json | luks FILE | "
+    fprintf(stderr, "usage: keep-unit [plain] selftest | cpu | hash NAME | pbkdf2 NAME KEY SALT ITERATIONS LENGTH | json | luks FILE | tokens FILE | "
             "luks-backup FILE OUT | luks-prove FILE KEYFILE | mount-of MOUNTINFO PATH | in-use SYSFS MOUNTINFO SWAPS MAJOR MINOR | other-fs MOUNTS | "
             "lockdown FILE | secure-boot DIR | os-name FILE FILE | memory FILE | names NAME | image-source IOMEM CORE | "
             "image IOMEM CORE FORMAT OUT... | cached FILE | forget FILE | snappy | text FILE MAX | written FILE | table-text FILE | dm-answer list|table FILE | volumes FILE... | "

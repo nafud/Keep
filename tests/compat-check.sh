@@ -22,6 +22,7 @@
 #   the table in log/  the UUID and the device number of "dmsetup info" and the lines of
 #                      "dmsetup table", in which a key is zeros
 #   a header backup    the file of "cryptsetup luksHeaderBackup", byte for byte
+#   the tokens         the tokens of "cryptsetup luksDump", each with its type and keyslots
 #   a key              the key file the container was made from, and where the table holds
 #                      the key, what "dmsetup table --showkeys" shows
 #   the proof          "cryptsetup open --test-passphrase" with the key file that keep wrote,
@@ -197,6 +198,12 @@ mk() {  # mk NAME TYPE [options], the size of the container in SIZE
 }
 mk kc_l2 luks2 --pbkdf pbkdf2 --pbkdf-force-iterations 1000
 mk kc_l1 luks1 --pbkdf pbkdf2 --pbkdf-force-iterations 1000
+# Two tokens on kc_l2, imported as systemd-cryptenroll writes a recovery key and cryptsetup a key
+# of the keyring: what a run says of the tokens of a volume is held against luksDump.
+printf '{"type":"systemd-recovery","keyslots":["0"]}' > tok-recovery.json
+printf '{"type":"luks2-keyring","keyslots":[],"key_description":"keep-compat-check"}' > tok-keyring.json
+cryptsetup token import --json-file tok-recovery.json kc_l2.img && cryptsetup token import --json-file tok-keyring.json kc_l2.img ||
+    fail "token import kc_l2 failed"
 # two mappings straight from a table line, as the kernel takes it: one with a key that is known
 # here and a name that reads like the first word of "No devices found", one without a key
 dm() {  # dm NAME CIPHER KEYFIELD
@@ -219,16 +226,29 @@ sfield() { awk -v k="$1" '$0 ~ "^[[:space:]]*" k ":" {sub(/^[^:]*:[[:space:]]*/,
 crypts() { dmsetup ls --target crypt | cut -f1 | sort; }
 # the devices that hold the header of a LUKS volume among the mappings
 hdevs() { for n in $(crypts); do cryptsetup status "$n" 2> /dev/null | awk '$1 == "type:" && $2 ~ /^LUKS/ {l = 1} l && $1 == "device:" {print $2}'; done | sort -u; }
+# dtokens DEVICE : the tokens of luksDump as a report lists them. luksDump names a token as
+# "  N: TYPE" and each of its keyslots as "Keyslot: N" below it. LUKS1 has no tokens.
+dtokens() {
+    cryptsetup luksDump "$1" 2> /dev/null | awk '
+        function flush() {
+            if (have) out = out (out == "" ? "" : ", ") "{\"token\": " num ", \"type\": \"" type "\", \"keyslots\": [" slots "]}"
+            have = 0
+        }
+        /^[^ \t]/ { flush(); section = $1; next }
+        section == "Tokens:" && /^  [0-9]+: / { flush(); have = 1; num = $1; sub(/:$/, "", num); type = $2; slots = ""; next }
+        section == "Tokens:" && have && $1 == "Keyslot:" { slots = slots (slots == "" ? "" : ", ") $2 }
+        END { flush(); print "\"tokens\": [" out "]" }'
+}
 # pblock SCREEN TITLE : the lines of one block of a screen as one line, each fact behind a space
 pblock() { awk -v n="$2" '$0 == n {b = 1; next} /^[^ ]/ || /^$/ {b = 0} b' "$1" | tr -s '\n ' '  '; }
 
 # against FOLDER : the report and the files that keep wrote into FOLDER, against what the
 # tools of this system say of the same mappings (see the head of this script). What differs
-# is written to against.txt, and the status is 1 where something does. TABLES, HEADERS, PROVEN
-# and TABLEKEYS count what was compared.
+# is written to against.txt, and the status is 1 where something does. TABLES, HEADERS, PROVEN,
+# TABLEKEYS and TOKENS count what was compared.
 against() {
-    local c=$1 n typ ksz loc dev tcip tkey want v
-    TABLES=0; HEADERS=0; PROVEN=0; TABLEKEYS=0
+    local c=$1 n typ ksz loc dev tcip tkey want v tok
+    TABLES=0; HEADERS=0; PROVEN=0; TABLEKEYS=0; TOKENS=0
     : > "$W/against.txt"
     diff <(crypts) <(sed -n 's/^    {"name": "\([^"]*\)", "type": .*/\1/p' "$c/verdict.json" | sort) >> "$W/against.txt" 2>&1 ||
         echo "the volumes of the report are not the mapped devices of \"dmsetup ls --target crypt\"" >> "$W/against.txt"
@@ -261,12 +281,21 @@ against() {
             else
                 echo "$n: headers/$n.hdr is not the file of cryptsetup luksHeaderBackup" >> "$W/against.txt"
             fi
+            tok=$(dtokens "$dev")
+            if grep -F "\"name\": \"$n\"" "$c/verdict.json" | grep -q -F ", $tok"; then
+                TOKENS=$((TOKENS + $(printf '%s' "$tok" | grep -o '"token": ' | wc -l)))
+            else
+                { echo "$n: the tokens of the report are not those of cryptsetup luksDump:"; echo "$tok"; grep -F "\"name\": \"$n\"" "$c/verdict.json" | grep -o '"tokens": .*'; } >> "$W/against.txt"
+            fi
             if [ -f "$c/keys/$n.vk" ] && cryptsetup open --test-passphrase "$VK" "$c/keys/$n.vk" "$W/theirs.hdr" > /dev/null 2>&1; then
                 PROVEN=$((PROVEN + 1))
                 [ "$v" = "captured and proven" ] || echo "$n: cryptsetup accepts keys/$n.vk for the header, and the verdict is \"$v\"" >> "$W/against.txt"
             else
                 [ "$v" != "captured and proven" ] || echo "$n: the verdict is \"$v\", and cryptsetup does not accept keys/$n.vk for the header, or there is no such file" >> "$W/against.txt"
             fi ;;
+        *)  # no header was read that could state tokens
+            grep -F "\"name\": \"$n\"" "$c/verdict.json" | grep -q -F ', "tokens": null' ||
+                echo "$n: a volume without a header has tokens in the report" >> "$W/against.txt" ;;
         esac
         case $tkey in
         :*|-|'') ;;
@@ -318,7 +347,7 @@ examine() {
         "$KEEP_SAN" -d "$dest/san" > "$dest/san/screen.txt" 2>&1 || { ok=0; echo "the build with the sanitizers:" >> "$dest/diff.txt"; cat "$dest/san/screen.txt" >> "$dest/diff.txt"; }
     fi
     if [ "$ok" = 1 ]; then
-        echo "PASS   $label: $(crypts | wc -l) volumes as dmsetup lists them, each with the type, key size, key location and device of cryptsetup status and the cipher of its table, $TABLES tables in log/ as dmsetup prints them, $HEADERS header backups byte for byte the files of cryptsetup luksHeaderBackup, $PROVEN keys that cryptsetup accepts for their headers, $TABLEKEYS keys as dmsetup table --showkeys shows them, manifest${KEEP_SAN:+, also with the sanitizers}"
+        echo "PASS   $label: $(crypts | wc -l) volumes as dmsetup lists them, each with the type, key size, key location and device of cryptsetup status and the cipher of its table, $TABLES tables in log/ as dmsetup prints them, $HEADERS header backups byte for byte the files of cryptsetup luksHeaderBackup, $PROVEN keys that cryptsetup accepts for their headers, $TABLEKEYS keys as dmsetup table --showkeys shows them, $TOKENS tokens as cryptsetup luksDump names them, manifest${KEEP_SAN:+, also with the sanitizers}"
         echo "       of the $pages pages of the devices with a header and of the copies, none in the page cache after the run"
     else
         echo "FAIL   $label, status $rc"; sed 's/^/       /' "$dest/diff.txt" "$dest/screen.txt"; PASS=0
@@ -365,6 +394,12 @@ if [ "$(cfield "$O" kc_null verdict)" = "no key needed" ] && [ ! -e "$O/keys/kc_
     echo "PASS   kc_null verdict \"no key needed\""
 else
     echo "FAIL   kc_null verdict \"$(cfield "$O" kc_null verdict)\""; PASS=0
+fi
+if pblock "$W/dest/screen.txt" kc_l2 | grep -q ' token 0 systemd-recovery, keyslot 0 token 1 luks2-keyring, no keyslot ' &&
+    ! pblock "$W/dest/screen.txt" kc_l1 | grep -q ' token '; then
+    echo "PASS   the screen names the two tokens of kc_l2, a recovery key of systemd for keyslot 0 and a key of the keyring for no keyslot, and none for kc_l1"
+else
+    echo "FAIL   the screen does not name the tokens of kc_l2: $(pblock "$W/dest/screen.txt" kc_l2)"; PASS=0
 fi
 if [ -n "$O" ] && grep -q "^  output       $O\$" "$W/dest/screen.txt" && grep -q '^  destination  .*, mounted at ' "$W/dest/screen.txt"; then
     echo "PASS   no destination named: the folder of the run is in the directory of the start, on the guest's own disk"

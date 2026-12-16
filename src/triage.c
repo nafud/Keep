@@ -73,6 +73,8 @@ struct volume {
     const char *verdict;
     int has_header;
     uint64_t header_bytes;              /* of the copy of its header, where it has one */
+    int has_tokens;                     /* the header of its device was read, and tokens is what it states */
+    struct luks_tokens tokens;
     char *in_use;
     struct key_result *keys;            /* one, and two while the volume is re-encrypted */
     size_t nkeys;
@@ -735,8 +737,13 @@ static void one_volume(struct run *r, struct volume *v, const struct vol *f)
     } else if (dev >= 0) {
         back_up_header(r, v, dev, dev_direct, &on_device, &header);
     }
-    if (dev >= 0)
+    if (dev >= 0) {
+        /* the tokens are those of the device, whatever became of the copy */
+        v->has_tokens = 1;
+        v->tokens = on_device.tokens;
+        run_tokens(r, &v->tokens);
         close(dev);
+    }
 
     if (f->not_understood)
         run_field(r, "table", "%s", f->nkeys ? "a further line of a crypt target is not understood"
@@ -1291,6 +1298,7 @@ int triage_run(const struct triage_options *o)
             fputs(", \"verdict\": ", json); run_json(json, v->verdict);
             json_key(json, v->nkeys ? &v->keys[0] : &none, 2);
             fputs(", \"note\": ", json); run_json(json, v->note);
+            fputs(", ", json); run_json_tokens(json, v->has_tokens ? &v->tokens : NULL);
             /* the further keys of a volume that has more than one, each with what became of it */
             for (k = 1; k < v->nkeys; k++) {
                 char file[PATH_MAX] = "";

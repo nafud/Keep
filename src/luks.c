@@ -397,6 +397,57 @@ static void digest(const struct json *j, const struct json *meta, struct luks_he
     h->ndigests++;
 }
 
+/* The numbers below 32 that a list of the metadata holds, as bits. systemd writes a PCR as a
+   number, and cryptsetup a keyslot as a string of digits. */
+static uint32_t numbers(const struct json *list)
+{
+    const struct json *e;
+    uint32_t set = 0;
+    uint64_t n;
+
+    for (e = list && list->type == JSON_ARRAY ? list->first : NULL; e; e = e->next)
+        if (!json_u64(e, &n) && n < 32)
+            set |= 1u << n;
+    return set;
+}
+
+/* One member of "tokens". cryptsetup looks a token up by its number as "%i" writes it, 0 to
+   31, and takes none without a type or a list of keyslots (hdr_dump_tokens,
+   LUKS2_token_validate). Of two members of one name the later one counts, as for json-c,
+   with which cryptsetup reads the metadata. */
+static void token(const struct json *j, struct luks_header *h)
+{
+    const struct json *keyslots = json_member(j, "keyslots"), *pin = json_member(j, "tpm2-pin"),
+                      *pcrlock = json_member(j, "tpm2_pcrlock");
+    const char *type = json_string(json_member(j, "type")), *name = j->name;
+    struct luks_tokens *all = &h->tokens;
+    struct luks_token t = { 0 };
+    size_t at, len = name ? strlen(name) : 0;
+
+    if (!type || !keyslots || keyslots->type != JSON_ARRAY || len < 1 || len > 2 ||
+        strspn(name, "0123456789") != len || (len == 2 && name[0] == '0'))
+        return;
+    t.number = (unsigned)strtoul(name, NULL, 10);
+    if (t.number >= LUKS_MAX_TOKENS)
+        return;
+    snprintf(t.type, sizeof t.type, "%s", type);
+    t.keyslots = numbers(keyslots);
+    if (!strcmp(type, "systemd-tpm2")) {
+        t.tpm2 = 1;
+        t.pcrs = numbers(json_member(j, "tpm2-pcrs"));
+        t.signed_pcrs = numbers(json_member(j, "tpm2_pubkey_pcrs"));
+        t.pcrlock = pcrlock && pcrlock->type == JSON_TRUE;
+        t.pin = pin && pin->type == JSON_TRUE;
+    }
+    for (at = 0; at < all->n && all->list[at].number < t.number; at++)
+        ;
+    if (at == all->n || all->list[at].number != t.number) {
+        memmove(&all->list[at + 1], &all->list[at], (all->n - at) * sizeof t);
+        all->n++;
+    }
+    all->list[at] = t;
+}
+
 static int luks2(const struct source *s, uint64_t base, struct luks_header *h, char err[LUKS_ERR_LEN])
 {
     static const uint64_t second_at[] = { 0x4000, 0x8000, 0x10000, 0x20000, 0x40000, 0x80000,
@@ -448,6 +499,10 @@ static int luks2(const struct source *s, uint64_t base, struct luks_header *h, c
     for (m = m && m->type == JSON_OBJECT ? m->first : NULL; m; m = m->next)
         if (m->type == JSON_OBJECT)
             digest(m, meta, h);
+    m = json_member(meta, "tokens");
+    for (m = m && m->type == JSON_OBJECT ? m->first : NULL; m; m = m->next)
+        if (m->type == JSON_OBJECT)
+            token(m, h);
     r = 0;
 out:
     json_free(meta);

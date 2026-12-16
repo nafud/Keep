@@ -602,6 +602,7 @@ static void one_target(struct run *r, struct target *t, const struct keys *k)
     if (!t->h.ndigests) {
         run_field(r, "header", "LUKS%d, with no digest of a volume key", t->h.version);
         run_field(r, "uuid", "%s", t->h.uuid);
+        run_tokens(r, &t->h.tokens);
         snprintf(t->note, sizeof t->note, "the header has no digest of a volume key");
         verdict(r, t);
         return;
@@ -618,6 +619,7 @@ static void one_target(struct run *r, struct target *t, const struct keys *k)
                       d->cipher[0] ? d->cipher : "cipher unknown");
         run_field(r, "uuid", "%s", t->h.uuid);
         run_field(r, "digest", "pbkdf2-%s, %u iterations", d->hash, d->iterations);
+        run_tokens(r, &t->h.tokens);
     }
     if (t->h.ndigests > 1)
         run_field(r, "keys", "%zu, as a volume in re-encryption has them", t->h.ndigests);
@@ -1021,6 +1023,9 @@ int dump_run(const struct dump_options *o)
             /* of the header as a whole: every key of it must be proven */
             fputs(", \"verdict\": ", json); run_json(json, t->verdict);
             fputs(", \"note\": ", json); run_json(json, t->note);
+            /* the digests that a dump holds are a part of the metadata, without their tokens */
+            fputs(", ", json);
+            run_json_tokens(json, t->readable && !(t->in_memory && t->h.version == 2) ? &t->h.tokens : NULL);
             for (k = 1; t->readable && k < t->h.ndigests; k++) {
                 char file[NAME_MAX + 64] = "";
 

@@ -142,6 +142,18 @@ void run_manifest(struct run *r);
    becomes the replacement character. */
 void run_json(FILE *f, const char *s);
 
+/*
+ * The tokens of a LUKS2 header. On the screen each is a line, "token N", with its type, its
+ * keyslots and, for a token of systemd for a TPM, what the TPM asks: the PCRs as systemd
+ * writes a list of them, 0+2+7, those of a signed policy, a pcrlock policy, and whether a PIN
+ * is asked. A header without tokens has no line. In a report they are the member "tokens": a
+ * list, empty for a header without tokens, and null where no header was read that could state
+ * them, which TOKENS as NULL says.
+ */
+struct luks_tokens;
+void run_tokens(struct run *r, const struct luks_tokens *tokens);
+void run_json_tokens(FILE *f, const struct luks_tokens *tokens);
+
 void run_free(struct run *r);
 
 /*

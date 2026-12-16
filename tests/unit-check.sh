@@ -2116,6 +2116,289 @@ END
 for u in "${UNITS[@]}"; do
     check "pairs: ${u##*/} finds the two schedules of an XTS key as the drivers of x86-64 and of arm64 keep them, and no other pair" pairs_found "$u"
 done
+# ---- tokens --------------------------------------------------------------------------------------
+# The tokens of a LUKS2 header, which say how the passphrase of a keyslot is had without a
+# person who types it. Two sources stand against the program. The first is cryptsetup: it
+# imports tokens into a container, as systemd-cryptenroll and clevis do through libcryptsetup,
+# and its luksDump names each token with its type and its keyslots. Where the token plugin of
+# systemd is installed, luksDump also prints what a token for a TPM asks, as systemd reads it.
+# The second is the format as tpm2_make_luks2_json of systemd 249, 255 and 258 writes it: such
+# metadata are written into a header here, with the checksum of the header, and what the
+# program must say of them is written out beside them. vkverify.py must list the same tokens.
+container ltok k64 --type luks2 --cipher aes-xts-plain64 --key-size 512 --pbkdf pbkdf2 2> /dev/null
+for i in 1 2; do
+    printf 'unit-check-%s\n' "$i" > "$T/pass$i"
+    cryptsetup luksAddKey -q --pbkdf pbkdf2 --pbkdf-force-iterations 1000 --key-file "$T/pass" "$T/ltok.img" "$T/pass$i" 2>> "$T/ltok.err"
+done
+printf '{"type":"systemd-recovery","keyslots":["1"]}' > "$T/tok-recovery.json"
+printf '{"type":"keep-check","keyslots":["0","2"],"note":"a type that no program knows"}' > "$T/tok-other.json"
+printf '{"type":"luks2-keyring","keyslots":[],"key_description":"keep-unit-check"}' > "$T/tok-keyring.json"
+printf '%s' '{"type":"systemd-tpm2","keyslots":["2"],"tpm2-blob":"AAAA","tpm2-pcrs":[0,7],"tpm2-pcr-bank":"sha256","tpm2-primary-alg":"ecc","tpm2-policy-hash":"00ff","tpm2-pin":true,"tpm2_pcrlock":false,"tpm2_pubkey_pcrs":[11],"tpm2_pubkey":"AAAA","tpm2_salt":"AAAA","tpm2_srk":"AAAA"}' > "$T/tok-tpm2.json"
+TOKENS_MADE=1
+cryptsetup token import --json-file "$T/tok-recovery.json" "$T/ltok.img" 2>> "$T/ltok.err" &&
+    cryptsetup token import --json-file "$T/tok-other.json" "$T/ltok.img" 2>> "$T/ltok.err" &&
+    cryptsetup token import --json-file "$T/tok-keyring.json" "$T/ltok.img" 2>> "$T/ltok.err" || TOKENS_MADE=0
+# a token for a TPM is taken by cryptsetup where the plugin of systemd finds nothing wrong with it
+cryptsetup token import --json-file "$T/tok-tpm2.json" "$T/ltok.img" 2>> "$T/ltok.err"
+
+# retoken IN OUT : the header of IN with the member "tokens" of its metadata replaced by the
+# JSON text of standard input, in both copies, each with its checksum. OUT is the two copies.
+cat > "$T/retoken.py" <<'EOF'
+import hashlib, json, struct, sys
+def retoken(image, tokens):
+    size = struct.unpack(">Q", image[8:16])[0]
+    out = bytearray()
+    for base in (0, size):
+        head = bytearray(image[base:base + 4096])
+        meta = json.loads(image[base + 4096:base + size].split(b"\0")[0])
+        meta["tokens"] = "@tokens@"
+        text = json.dumps(meta, separators=(",", ":")).encode().replace(b'"@tokens@"', tokens)
+        assert len(text) < size - 4096, "the metadata do not fit the header"
+        area = text + bytes(size - 4096 - len(text))
+        head[448:512] = bytes(64)
+        name = bytes(head[72:104]).split(b"\0")[0].decode()
+        head[448:448 + hashlib.new(name).digest_size] = hashlib.new(name, bytes(head) + area).digest()
+        out += head + area
+    return bytes(out)
+if __name__ == "__main__":
+    open(sys.argv[2], "wb").write(retoken(open(sys.argv[1], "rb").read(1 << 26), sys.stdin.buffer.read()))
+EOF
+# The tokens as three releases of systemd write one for a TPM, as its other programs and clevis
+# write theirs, and what cryptsetup does not take for a token: a number beyond 31 or not written
+# as "%i" writes it, no type, no list of keyslots. Of two tokens of one number the later counts.
+# A control character in a type is a space on the screen and in a report, as in every text of
+# the examined system, and a type has 64 bytes at most.
+cat > "$T/tok-written.json" <<'EOF'
+{"0":{"type":"systemd-tpm2","keyslots":["1"],"tpm2-blob":"AAAA","tpm2-pcrs":[0,2,7],"tpm2-pcr-bank":"sha256","tpm2-primary-alg":"ecc","tpm2-policy-hash":"00ff","tpm2-pin":true,"tpm2_pcrlock":false,"tpm2_pubkey_pcrs":[],"tpm2_salt":"AAAA","tpm2_srk":"AAAA"},
+ "1":{"type":"systemd-tpm2","keyslots":["2"],"tpm2-blob":"AAAA","tpm2-pcrs":[7],"tpm2-pcr-bank":"sha256","tpm2-primary-alg":"ecc","tpm2-policy-hash":"00ff"},
+ "2":{"type":"systemd-tpm2","keyslots":["0"],"tpm2-blob":"AAAA","tpm2-pcrs":[],"tpm2-pcr-bank":"sha256","tpm2-primary-alg":"ecc","tpm2-policy-hash":"00ff","tpm2-pin":false,"tpm2_pcrlock":true,"tpm2_pcrlock_nv":"AAAA","tpm2_srk":"AAAA"},
+ "3":{"type":"systemd-tpm2","keyslots":["3"],"tpm2-blob":"AAAA","tpm2-pcrs":[],"tpm2-pcr-bank":"sha256","tpm2-primary-alg":"ecc","tpm2-policy-hash":"00ff","tpm2-pin":false,"tpm2_pcrlock":false,"tpm2_pubkey_pcrs":[11],"tpm2_pubkey":"AAAA"},
+ "4":{"type":"systemd-fido2","keyslots":["4"],"fido2-credential":"AAAA","fido2-salt":"AAAA","fido2-rp":"io.systemd.cryptsetup","fido2-clientPin-required":true,"fido2-up-required":true,"fido2-uv-required":false},
+ "5":{"type":"clevis","keyslots":["5"],"jwe":{"ciphertext":"AAAA","encrypted_key":"","iv":"AAAA","protected":"AAAA","tag":"AAAA"}},
+ "6":{"type":"systemd-recovery","keyslots":["6","7"]},
+ "7":{"type":"systemd-pkcs11","keyslots":["8"],"pkcs11-uri":"pkcs11:token=check","pkcs11-key":"AAAA"},
+ "8":{"type":"first","keyslots":["9"]},
+ "8":{"type":"later","keyslots":["x","1",40,-1,1.5,true,null,"031",[2],3]},
+ "9":{"type":"systemd-tpm2","keyslots":[],"tpm2-pcrs":["5",6,32,"x"],"tpm2-pin":"true","tpm2_pcrlock":1,"tpm2_pubkey_pcrs":7},
+ "10":{"type":"a\u001b[31mb\u0007","keyslots":["10"]},
+ "11":{"type":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","keyslots":["11"]},
+ "31":{"type":"luks2-keyring","keyslots":[],"key_description":"check"},
+ "32":{"type":"beyond","keyslots":["1"]}, "07":{"type":"not-as-written","keyslots":["1"]}, "x":{"type":"no-number","keyslots":["1"]},
+ "12":{"keyslots":["1"]}, "13":{"type":7,"keyslots":["1"]}, "14":{"type":"no-keyslots"}, "15":{"type":"no-list","keyslots":"1"},
+ "16":"no object", "":{"type":"no-name","keyslots":["1"]}}
+EOF
+cat > "$T/tok-written.want" <<'EOF'
+  token 0      systemd-tpm2, keyslot 1, PCRs 0+2+7, with a PIN
+  token 1      systemd-tpm2, keyslot 2, PCR 7, no PIN
+  token 2      systemd-tpm2, keyslot 0, no PCR, pcrlock, no PIN
+  token 3      systemd-tpm2, keyslot 3, no PCR, signed PCR 11, no PIN
+  token 4      systemd-fido2, keyslot 4
+  token 5      clevis, keyslot 5
+  token 6      systemd-recovery, keyslots 6, 7
+  token 7      systemd-pkcs11, keyslot 8
+  token 8      later, keyslots 1, 3, 31
+  token 9      systemd-tpm2, no keyslot, PCRs 5+6, no PIN
+  token 10     a [31mb , keyslot 10
+  token 11     xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx,
+               keyslot 11
+  token 31     luks2-keyring, no keyslot
+EOF
+cat > "$T/tok-written.py" <<'EOF'
+WANT = [
+    dict(token=0, type="systemd-tpm2", keyslots=[1], tpm2_pcrs=[0, 2, 7], tpm2_signed_pcrs=[], tpm2_pcrlock=False, tpm2_pin=True),
+    dict(token=1, type="systemd-tpm2", keyslots=[2], tpm2_pcrs=[7], tpm2_signed_pcrs=[], tpm2_pcrlock=False, tpm2_pin=False),
+    dict(token=2, type="systemd-tpm2", keyslots=[0], tpm2_pcrs=[], tpm2_signed_pcrs=[], tpm2_pcrlock=True, tpm2_pin=False),
+    dict(token=3, type="systemd-tpm2", keyslots=[3], tpm2_pcrs=[], tpm2_signed_pcrs=[11], tpm2_pcrlock=False, tpm2_pin=False),
+    dict(token=4, type="systemd-fido2", keyslots=[4]),
+    dict(token=5, type="clevis", keyslots=[5]),
+    dict(token=6, type="systemd-recovery", keyslots=[6, 7]),
+    dict(token=7, type="systemd-pkcs11", keyslots=[8]),
+    dict(token=8, type="later", keyslots=[1, 3, 31]),
+    dict(token=9, type="systemd-tpm2", keyslots=[], tpm2_pcrs=[5, 6], tpm2_signed_pcrs=[], tpm2_pcrlock=False, tpm2_pin=False),
+    dict(token=10, type="a [31mb ", keyslots=[10]),
+    dict(token=11, type="x" * 64, keyslots=[11]),
+    dict(token=31, type="luks2-keyring", keyslots=[]),
+]
+EOF
+python3 -I "$T/retoken.py" "$T/l2.img" "$T/ltok-written.hdr" < "$T/tok-written.json"
+printf '{}' | python3 -I "$T/retoken.py" "$T/l2.img" "$T/ltok-none.hdr"
+
+# tokens_made UNIT : the tokens that cryptsetup imported, against its luksDump
+tokens_made() {
+    local u=$1
+    cryptsetup luksDump "$T/ltok.img" > "$T/tok-dump.txt" || return 1
+    "$u" tokens "$T/ltok.img" > "$T/tok-ours.txt" || { echo "the header is not read"; return 1; }
+    python3 -I - "$R/vkverify.py" "$T/ltok.img" "$T/tok-dump.txt" "$T/tok-ours.txt" <<'EOF'
+import importlib.util, json, re, sys
+spec = importlib.util.spec_from_file_location("vkverify", sys.argv[1])
+vk = importlib.util.module_from_spec(spec); spec.loader.exec_module(vk)
+# luksDump: "  N: TYPE" for a token, "\tKeyslot:  N" for each of its keyslots, and from the
+# plugin of systemd, where it is installed, lines like "\ttpm2-hash-pcrs:   0+7"
+theirs, plugin, section = [], {}, None
+for line in open(sys.argv[3]):
+    if re.match(r"\S", line):
+        section = line.strip()
+    elif section == "Tokens:":
+        m = re.match(r"  (\d+): (.*)$", line)
+        k = re.match(r"\tKeyslot:\s+(\d+)$", line)
+        f = re.match(r"\t(tpm2-[a-z-]+):\s+(\S+)$", line)
+        if m:
+            theirs.append(dict(token=int(m.group(1)), type=m.group(2), keyslots=[]))
+        elif k:
+            theirs[-1]["keyslots"].append(int(k.group(1)))
+        elif f:
+            plugin.setdefault(theirs[-1]["token"], {})[f.group(1)] = f.group(2)
+for t in theirs:
+    t["keyslots"].sort()
+ours = open(sys.argv[4]).read().splitlines()
+tokens = json.loads(ours[-1])["tokens"]
+bad = 0
+def must(what, ok):
+    global bad
+    if not ok:
+        bad = 1
+        print(what)
+must("cryptsetup made fewer than 3 tokens", len(theirs) >= 3)
+must(f"the tokens are not those of luksDump:\n  {tokens}\n  {theirs}",
+     [dict(token=t["token"], type=t["type"], keyslots=t["keyslots"]) for t in tokens] == theirs)
+with open(sys.argv[2], "rb") as f:
+    must("vkverify.py lists other tokens", vk.read_header_at(f, 0)["tokens"] == tokens)
+must("the lines of the screen are not those of vkverify.py:\n" + "\n".join(ours[:-1]),
+     [re.sub(r"^  token (\d+) +", r"token \1: ", l) for l in ours[:-1]] == [f"token {t['token']}: {vk.token_text(t)}" for t in tokens])
+# what systemd's own reading of its token says, against what the program says of it
+for t in tokens:
+    p = plugin.get(t["token"])
+    if p is None or "tpm2_pcrs" not in t:
+        continue
+    numbers = lambda text: sorted(int(n) for n in re.findall(r"\d+", text))
+    must(f"token {t['token']}: the PCRs are not those the plugin of systemd names: {t} {p}",
+         t["tpm2_pcrs"] == numbers(p.get("tpm2-hash-pcrs", "")) and t["tpm2_signed_pcrs"] == numbers(p.get("tpm2-pubkey-pcrs", "")))
+    must(f"token {t['token']}: the PIN and pcrlock are not as the plugin of systemd names them: {t} {p}",
+         p.get("tpm2-pin", "false") == str(t["tpm2_pin"]).lower() and p.get("tpm2-pcrlock", "false") == str(t["tpm2_pcrlock"]).lower())
+    print(f"token {t['token']} is held against the plugin of systemd")
+sys.exit(bad)
+EOF
+}
+# tokens_written UNIT : the tokens of the metadata that are written here, against what is
+# written out for them, and metadata with bytes of their tokens changed
+tokens_written() {
+    local u=$1 r=0
+    "$u" tokens "$T/ltok-written.hdr" > "$T/tok-ours.txt" || { echo "the header is not read"; return 1; }
+    cmp -s <(sed '$d' "$T/tok-ours.txt") "$T/tok-written.want" || { echo "the lines are not those that are written out:"; diff <(sed '$d' "$T/tok-ours.txt") "$T/tok-written.want"; r=1; }
+    [ "$("$u" tokens "$T/ltok-none.hdr")" = '{"tokens": []}' ] || { echo "a header without tokens"; "$u" tokens "$T/ltok-none.hdr"; r=1; }
+    [ "$("$u" tokens "$T/l1.img")" = '{"tokens": []}' ] || { echo "a LUKS1 header"; "$u" tokens "$T/l1.img"; r=1; }
+    python3 -I - "$R/vkverify.py" "$T" "$u" <<'EOF' || r=1
+import importlib.util, json, random, re, subprocess, sys
+T, unit = sys.argv[2], sys.argv[3]
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    return m
+vk, re_token, want = load("vkverify", sys.argv[1]), load("retoken", T + "/retoken.py"), load("want", T + "/tok-written.py").WANT
+bad = 0
+ours = json.loads(open(T + "/tok-ours.txt").read().splitlines()[-1])["tokens"]
+if ours != want:
+    bad = 1; print("the tokens of the report are not those that are written out:", ours)
+with open(T + "/ltok-written.hdr", "rb") as f:
+    theirs = vk.read_header_at(f, 0)["tokens"]
+if theirs != want:
+    bad = 1; print("vkverify.py lists other tokens:", theirs)
+# The tokens with one to three bytes changed: no fault, and where the text is still JSON, the
+# tokens that vkverify.py reads from it. A text with a minus sign before a digit is passed
+# over: -0 is the number 0 to Python and no number of a list to the program.
+image = open(T + "/l2.img", "rb").read(1 << 20)
+base = b'{"0":{"type":"systemd-tpm2","keyslots":["1"],"tpm2-pcrs":[0,7,11],"tpm2-pin":true,"tpm2_pcrlock":false,"tpm2_pubkey_pcrs":[11]},' \
+       b'"1":{"type":"systemd-recovery","keyslots":["2","3"]},"30":{"type":"clevis","keyslots":["4"],"jwe":{"iv":"AAAA"}}}'
+rnd, compared = random.Random(4), 0
+for _ in range(300):
+    b = bytearray(base)
+    for _ in range(rnd.choice((1, 1, 1, 2, 3))):
+        i = rnd.randrange(len(b))
+        how = rnd.randrange(3)
+        if how == 0: b[i] = rnd.choice(b'{}[]",: 0123456789etrufalsn.x')
+        elif how == 1: del b[i]
+        else: b.insert(i, rnd.choice(b'{}[]",: 0123456789'))
+    text = bytes(b)
+    open(T + "/tok-fuzz.hdr", "wb").write(re_token.retoken(image, text))
+    p = subprocess.run([unit, "tokens", T + "/tok-fuzz.hdr"], capture_output=True, text=True)
+    if p.returncode not in (0, 1):
+        bad = 1; print("status", p.returncode, "for", text, p.stderr[-2000:]); continue
+    try:
+        meta = json.loads(b'{"tokens":' + text + b'}')
+    except ValueError:
+        if p.returncode == 0:
+            bad = 1; print("read, and no JSON:", text)
+        continue
+    if re.search(rb"-\d", text):
+        continue
+    if p.returncode != 0:
+        bad = 1; print("JSON, and not read:", text, p.stdout); continue
+    compared += 1
+    if json.loads(p.stdout.splitlines()[-1])["tokens"] != vk.tokens_of(meta):
+        bad = 1; print("other tokens than vkverify.py for", text, "\n ", p.stdout.splitlines()[-1], "\n ", vk.tokens_of(meta))
+if compared < 30:
+    bad = 1; print("only", compared, "changed texts were still JSON")
+sys.exit(bad)
+EOF
+    return $r
+}
+# the lines of the tokens of a screen, each with the lines in which it goes on
+token_lines() { awk '/^  token /{ on = 1; print; next } on && /^               /{ print; next } { on = 0 }'; }
+# tokens_run KEEP : the search of a dump names the tokens of a header in a file, on its screen
+# and in its report, and none where it has no header that could state them
+tokens_run() {
+    local k=$R/$1 d rc
+    rm -rf "$T/tk"; mkdir "$T/tk"
+    # the file l1s512.img and not l1.img, whose header the dump holds as well
+    ( cd "$T" && "$k" -s mem.raw -d tk ltok-written.hdr ltok.img l1s512.img short.img > "$T/tk.txt" 2>&1 ); rc=$?
+    d=$(ls -d "$T"/tk/scan_* 2> /dev/null | head -n 1)
+    [ "$rc" = 1 ] && [ -f "$d/verdict.json" ] || { echo "status $rc"; cat "$T/tk.txt"; return 1; }
+    cmp -s <(sed -n '/^ltok-written.hdr$/,/^  verdict /p' "$T/tk.txt" | token_lines) "$T/tok-written.want" ||
+        { echo "the screen does not name the tokens as they are written out:"; cat "$T/tk.txt"; return 1; }
+    cmp -s <(token_lines < "$T/tk.txt") <(token_lines < "$d/triage.txt") || { echo "triage.txt has other lines"; return 1; }
+    python3 -I - "$d/verdict.json" "$T/tok-written.py" "$T/ltok.img" "$R/vkverify.py" "$T/tk.txt" <<'EOF'
+import importlib.util, json, sys
+def load(name, path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m)
+    return m
+want, vk = load("want", sys.argv[2]).WANT, load("vkverify", sys.argv[4])
+with open(sys.argv[3], "rb") as f:
+    made = vk.read_header_at(f, 0)["tokens"]
+vols = {v["name"]: v for v in json.load(open(sys.argv[1]))["volumes"]}
+memory = [v for v in vols.values() if v["in_memory"]]
+bad = 0
+for what, ok in (
+        ("the tokens of the header that was written", vols["ltok-written.hdr"]["tokens"] == want),
+        ("the tokens that cryptsetup imported", vols["ltok.img"]["tokens"] == made and len(made) >= 3),
+        ("a LUKS1 header has an empty list", vols["l1s512.img"]["tokens"] == []),
+        ("a file without a header that can be read has null", vols["short.img"]["tokens"] is None),
+        ("the digests of a LUKS2 header in the dump have null, and a LUKS1 header there an empty list",
+         sorted(json.dumps(v["tokens"]) for v in memory) == ["[]", "null"]),
+        ("the screen names the tokens that cryptsetup imported",
+         all(f"  token {t['token']:<6} {vk.token_text(t)}\n" in open(sys.argv[5]).read() for t in made))):
+    if not ok:
+        bad = 1; print("not as it must be:", what)
+if bad:
+    print(json.dumps(list(vols.values()), indent=1))
+sys.exit(bad)
+EOF
+}
+if [ "$TOKENS_MADE" = 1 ]; then
+    for u in "${UNITS[@]}"; do
+        check "tokens: ${u##*/} names the tokens that cryptsetup imported as its luksDump does, and vkverify.py the same" tokens_made "$u"
+    done
+else
+    fail "tokens: cryptsetup could not import the tokens"; sed 's/^/      /' "$T/ltok.err"
+fi
+for u in "${UNITS[@]}"; do
+    check "tokens: ${u##*/} reads the tokens of systemd, clevis and cryptsetup as they are written, passes over what is no token, and gives no fault for changed ones" tokens_written "$u"
+done
+if [ -x keep ] && [ -x keep-san ]; then
+    for k in keep keep-san; do
+        check "tokens: $k names the tokens of a header on its screen and in its report, and none where no header states them" tokens_run "$k"
+    done
+fi
 # ---- screen --------------------------------------------------------------------------------------
 # What a run prints, with the files that the checks of the search have made: dump.lime with the
 # schedules of the key of l2.img and not of that of ot.img, and fx.lime with a pair of

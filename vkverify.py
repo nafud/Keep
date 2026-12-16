@@ -140,7 +140,7 @@ def parse_header(f, base):
                     cipher=text(head[8:40]) + "-" + text(head[40:72]),
                     hash=text(head[72:104]), key_size=struct.unpack(">I", head[108:112])[0],
                     digest=head[112:132], salt=head[132:164],
-                    iterations=struct.unpack(">I", head[164:168])[0])
+                    iterations=struct.unpack(">I", head[164:168])[0], tokens=[])
     if version == 2:
         # LUKS2: hdr_size at 8 (binary header and JSON area), uuid at 168, JSON at 4096
         hdr_size = struct.unpack(">Q", head[8:16])[0]
@@ -160,9 +160,63 @@ def parse_header(f, base):
                 return dict(version=2, uuid=text(head[168:208]), cipher=seg["encryption"],
                             hash=d["hash"], key_size=sizes.pop() if len(sizes) == 1 else None,
                             digest=base64.b64decode(d["digest"]),
-                            salt=base64.b64decode(d["salt"]), iterations=d["iterations"])
+                            salt=base64.b64decode(d["salt"]), iterations=d["iterations"],
+                            tokens=tokens_of(meta))
         raise ValueError("LUKS2 header without a pbkdf2 digest of a data segment")
     raise ValueError(f"LUKS version {version}")
+
+
+def numbers(v):
+    """The numbers below 32 of a list of the metadata, sorted. systemd writes a PCR as a number
+    and cryptsetup a keyslot as a string of digits."""
+    found = set()
+    for x in v if isinstance(v, list) else []:
+        if isinstance(x, str) and x.isascii() and x.isdigit():
+            x = int(x)
+        if isinstance(x, int) and not isinstance(x, bool) and 0 <= x < 32:
+            found.add(x)
+    return sorted(found)
+
+
+def tokens_of(meta):
+    """The tokens of the metadata of LUKS2 as the report lists them. cryptsetup knows the tokens 0
+    to 31 by those names, each with a type and a list of keyslots. Of a token of systemd for a
+    TPM the conditions are read: its PCRs, those of a signed policy, a pcrlock policy, a PIN."""
+    tokens = meta.get("tokens")
+    found = []
+    for name in map(str, range(32)):
+        t = tokens.get(name) if isinstance(tokens, dict) else None
+        if not isinstance(t, dict) or not isinstance(t.get("type"), str) or "\0" in t["type"] \
+                or not isinstance(t.get("keyslots"), list):
+            continue
+        # the type as a report of keep has it: 64 bytes of it at most, a control character as a space
+        kind = t["type"].encode("utf-8", "replace")[:64].decode("utf-8", "replace")
+        e = dict(token=int(name), type="".join(" " if c < " " else c for c in kind), keyslots=numbers(t["keyslots"]))
+        if t["type"] == "systemd-tpm2":
+            e.update(tpm2_pcrs=numbers(t.get("tpm2-pcrs")), tpm2_signed_pcrs=numbers(t.get("tpm2_pubkey_pcrs")),
+                     tpm2_pcrlock=t.get("tpm2_pcrlock") is True, tpm2_pin=t.get("tpm2-pin") is True)
+        found.append(e)
+    return found
+
+
+def shown(text):
+    """A text of a header for the screen: a character that is not printable becomes a space."""
+    return "".join(c if c.isprintable() else " " for c in text)
+
+
+def token_text(t):
+    """A token as a line names it: its type, its keyslots and, for a TPM, what the TPM asks."""
+    def counted(name, numbers, sep):
+        return f"{name}{'s' if len(numbers) > 1 else ''} {sep.join(map(str, numbers))}" if numbers else f"no {name}"
+    parts = [shown(t["type"]), counted("keyslot", t["keyslots"], ", ")]
+    if "tpm2_pcrs" in t:
+        parts.append(counted("PCR", t["tpm2_pcrs"], "+"))
+        if t["tpm2_signed_pcrs"]:
+            parts.append("signed " + counted("PCR", t["tpm2_signed_pcrs"], "+"))
+        if t["tpm2_pcrlock"]:
+            parts.append("pcrlock")
+        parts.append("with a PIN" if t["tpm2_pin"] else "no PIN")
+    return ", ".join(parts)
 
 
 def checked(h):
@@ -911,12 +965,14 @@ def main():
             report["volumes"].append(entry[name])
             continue
         bits = None if h["key_size"] is None else h["key_size"] * 8
-        print(f"\n{name}: LUKS{h['version']}, {h['cipher']}, "
+        print(f"\n{name}: LUKS{h['version']}, {shown(h['cipher'])}, "
               + ("key size not stated, no keyslot is left" if bits is None else f"key of {bits} bits")
-              + f", UUID {h['uuid']}, digest pbkdf2-{h['hash']} with {h['iterations']} iterations")
+              + f", UUID {shown(h['uuid'])}, digest pbkdf2-{h['hash']} with {h['iterations']} iterations")
         print(f"  from {where}")
+        for t in h["tokens"]:
+            print(f"  token {t['token']}: {token_text(t)}")
         entry[name] = e = dict(name=name, type=f"LUKS{h['version']}", cipher=h["cipher"],
-                               key_bits=bits, device=where, uuid=h["uuid"],
+                               key_bits=bits, device=where, uuid=h["uuid"], tokens=h["tokens"],
                                digest="pbkdf2-" + h["hash"], route=None, verdict="not proven",
                                key_sha256_16=None, note="")
         report["volumes"].append(e)
