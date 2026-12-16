@@ -2168,10 +2168,10 @@ from each the disk byte for byte and prove both keys.
 - The pages describe `keep` in the version of `KEEP_VERSION`, which
   `pages-check.sh` compares with what the built pages name and `selftest.sh` with their
   sources: the screen on the installation page, the version on the frame of every page,
-  and the address of the file that the home page offers, which is that of the release
-  `v` and that version. The checks compare texts and fetch nothing: for a version that has
-  no release, as one with a suffix, the address they ask for leads nowhere, and the home
-  page is then to be given something else to offer. A sentence on the pages follows rule 8
+  and the addresses of the two files that the home page offers, `keep` and `keep-arm64` of
+  the release `v` and that version. The checks compare texts and fetch nothing: for a
+  version that has no release, as one with a suffix, the addresses they ask for lead
+  nowhere, and the home page is then to be given something else to offer. A sentence on the pages follows rule 8
   like any other: it comes from the source of a version or from a run, and says which.
 - The pages are built with Zensical, in the setup of the site of Kiln
   (github.com/nafud/Kiln): its `zensical.toml`, its templates in `overrides/`, its stylesheet
@@ -2224,7 +2224,7 @@ from each the disk byte for byte and prove both keys.
     and can be moved sideways, where its words had been broken letter by letter.
   - Added to Kiln's stylesheet, in one block before its rules for narrow screens: the tones
     of a sample of the screen of `keep` (three colours that every theme sets), the sentence
-    of the home page and its button to the released file, and the size of a citation.
+    of the home page and its two buttons to the released files, and the size of a citation.
   - The frame of Keep shows the version of the program alone, as `v2.0`, on every page,
     where Kiln's frame shows the path of the page, as `~` or `~/usage`. The header names
     the section that is open. The version is `extra.keep_version` of `zensical.toml`, which
@@ -2243,8 +2243,11 @@ from each the disk byte for byte and prove both keys.
 - There are four pages, written in Markdown:
   - `index.md`, the home page: the word Keep, drawn in characters by `ascii-logo.js` from a
     blackletter typeface whose three glyphs are embedded in that script, one sentence on
-    what Keep is, a button that fetches `keep` from the release of the version, and the name
-    of the author. How to check the file stands on the installation page.
+    what Keep is, two buttons that fetch the program from the release of the version,
+    `keep` for x86-64 and `keep-arm64` for arm64, and the name of the author. The buttons
+    are of one width and stand beside each other, and below each other on a screen of 760
+    pixels or less. Up to 2026-12-16 the page had one button, for x86-64. How to check a
+    file stands on the installation page.
   - `installation.md`: the released file and how to check it, with the file for arm64
     named beside it, the build as the other way
     to the same file, with a clone of the tag of the release, and the way to the scene with
