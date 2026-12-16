@@ -26,5 +26,6 @@ tests/keyscan-san
 tests/keyscan-plain.o
 tests/keyscan
 
-# the pages as MkDocs builds them
+# the pages as Zensical builds them, and its build cache
 site/
+.cache/

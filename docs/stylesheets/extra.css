@@ -1,6 +1,6 @@
 /* The stylesheet of the pages of Keep. It is the stylesheet of the site
    of Kiln (github.com/nafud/Kiln, docs/stylesheets/extra.css), on
-   Material for MkDocs, without the rules of Kiln's jump palette and of
+   Zensical, without the rules of Kiln's jump palette and of
    its content widgets, which these pages do not have. What Keep adds
    stands in one block before the rules for narrow screens: the tones
    of a sample of the screen of keep, the text of the home page and
@@ -93,10 +93,10 @@
   --md-accent-fg-color--transparent: var(--color-accent-transparent);
 }
 
-/* The accent bridge again at body level: Material's palette.css sets
+/* The accent bridge again at body level: the theme's palette.css sets
    --md-accent-fg-color under [data-md-color-accent=…] on body, which
    beats the :root copy above by inheritance proximity — without this,
-   system light's hovered links drift to Material's stock accent blue.
+   system light's hovered links drift to the theme's stock accent blue.
    The other themes' token blocks already match body and win on their
    own. */
 [data-md-color-scheme="default"] {
@@ -105,7 +105,7 @@
 }
 
 /* Non-default themes re-declare the tokens per scheme. Each block's
-   :has twin repeats them on the html element: Material stamps
+   :has twin repeats them on the html element: the theme stamps
    data-md-color-scheme on body, but the frame masks are html
    pseudo-elements (html::before/::after below) and would otherwise
    resolve the light values. */
@@ -134,8 +134,8 @@ html:has(> body[data-md-color-scheme="slate"]) {
 /* phosphor — not a port: a P1 green CRT, Kiln's own theme. The whole text
    ladder is one phosphor at falling luminance, the accent a hotter
    green, and the shadow glows instead of darkening. Rides slate with
-   --md-hue tinting Material's internals green; Pygments keeps
-   Material's dark token colors inside code blocks (a full monochrome
+   --md-hue tinting the theme's internals green; Pygments keeps
+   the theme's dark token colors inside code blocks (a full monochrome
    Pygments override is not worth the maintenance), so listings read
    like a modern terminal wearing green chrome. */
 [data-md-color-scheme="slate"][data-md-color-primary="phosphor"],
@@ -222,8 +222,7 @@ button,
 textarea,
 select,
 .md-typeset,
-.md-header,
-.md-search {
+.md-header {
   font-family: "JetBrains Mono", monospace !important;
 }
 
@@ -275,8 +274,32 @@ body::before {
    containers (code blocks) keep theirs. */
 html {
   scrollbar-width: none;
-  /* :target/anchor jumps clear the top chrome */
-  scroll-padding-top: calc(var(--keep-chrome-row) + 1rem);
+  /* An anchor landing (a #fragment URL, a link to a heading or to a
+     reference) puts its target on the same line the h/l motions use,
+     KeepUtils.anchorOffset: the chrome row plus 16px. */
+  scroll-padding-top: calc(var(--keep-chrome-row) + 16px);
+}
+
+/* The theme adds its own scroll margin to every target, sized for its
+   stock header, which is three times the height of this one. Stacked
+   on the padding above it left a landed heading a third of the way
+   down a short window. The padding alone places the target. */
+.md-typeset :target {
+  scroll-margin-top: 0;
+}
+
+/* The skip link, the first Tab stop of every page and visible only
+   while focused, drawn as a frame label instead of the theme's
+   inverted chip. */
+.md-skip {
+  background: var(--color-bg);
+  color: var(--color-text-primary);
+  border: 1px solid var(--color-accent);
+  border-radius: 4px;
+  outline: none;
+  font-size: 0.65rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
 }
 
 html::-webkit-scrollbar {
@@ -290,7 +313,7 @@ html::-webkit-scrollbar {
 }
 
 /* Header: a fixed, transparent row of labels centered on the frame's
-   top border line (overrides/partials/header.html). Material's own
+   top border line (overrides/partials/header.html). The theme's own
    sticky surface styling is overridden entirely; only the labels take
    pointer events, so the row never blocks clicks on content. */
 
@@ -300,6 +323,11 @@ html::-webkit-scrollbar {
   left: 0;
   right: 0;
   background: transparent !important;
+  /* The theme blurs whatever sits behind its header surface. This
+     header has no surface, and the blur would smear the frame's top
+     border line running behind the labels. */
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   border: none;
   box-shadow: none !important;
   z-index: 6;
@@ -315,7 +343,7 @@ html::-webkit-scrollbar {
 }
 
 .md-header .keep-header__logo {
-  /* Material hides md-logo below its drawer breakpoint; the wordmark
+  /* The theme hides md-logo below its drawer breakpoint; the wordmark
      is the frame's title at every width. */
   display: block !important;
   margin: 0;
@@ -396,25 +424,28 @@ html::-webkit-scrollbar {
   color: var(--color-accent);
 }
 
-/* Footer */
-
-.md-footer {
-  display: none !important;
-}
-
-/* Header controls. The site has no search: mkdocs.yml turns the
-   plugin off and the header partial renders no form. The palette
-   toggle button is hidden — t (key-nav.js) advances the same radio
-   group programmatically, which works on hidden inputs. */
+/* Header controls. The theme's palette toggle button is hidden — t
+   (key-nav.js) advances the same radio group programmatically, which
+   works on hidden inputs. The theme's search interface and its footer
+   need no rule here: neither is rendered (zensical.toml turns the
+   search plugin off and overrides/partials/header.html leaves its
+   component out, overrides/main.html empties the footer block). */
 
 [data-md-component="palette"] {
   display: none;
 }
 
-/* Sidebars do not exist: overrides/main.html empties Material's
+/* The slow-load indicator of instant navigation (a hairline across the
+   top of the viewport, shown only when a page takes longer than 400ms)
+   takes the theme's accent instead of the stock primary ground. */
+.md-progress {
+  background: var(--color-accent);
+}
+
+/* Sidebars do not exist: overrides/main.html empties the theme's
    site_nav block (as overrides/404.html always has), so neither the
    left navigation sidebar nor the right toc is ever rendered. The
-   header nav and the 1-4 keys are the navigation, and h and l move
+   header nav and the 1-3 keys are the navigation, and h and l move
    between the headings of a page. With nothing beside it in the
    grid, the content column centers in the full width (keeping its
    900px cap below). */
@@ -428,20 +459,49 @@ html::-webkit-scrollbar {
   max-width: 900px;
 }
 
+/* The column keeps the same 0.6rem clear of the frame's side lines
+   that .md-container keeps from its top and bottom lines. The theme's
+   own side margin (0.8rem from the viewport edge) is measured from an
+   edge the frame sits 12px inside of, which left 4px on any window
+   narrower than the column's cap, little enough for an inline code
+   chip at a line end to touch the frame. Above that width the centered
+   column is clear by itself and the theme's margin stands. */
+.md-content__inner {
+  margin-left: max(0.8rem, calc(var(--keep-frame-inset) + 0.6rem - max(0px, (100vw - 900px) / 2)));
+  margin-right: max(0.8rem, calc(var(--keep-frame-inset) + 0.6rem - max(0px, (100vw - 900px) / 2)));
+}
+
 .md-typeset {
   font-size: 0.78rem;
   line-height: 1.7;
   color: var(--color-text-primary);
 }
 
-/* Headings take the ladder's primary step explicitly: Material colors
-   h1 through its own --md-default-fg-color--light, which tracks its
-   built-in schemes but not the per-theme token ladder — without this
-   a theme's headings would fall out of step with its prose. */
+/* Headings take the ladder's primary step explicitly: the theme
+   colors h1 through its own --md-default-fg-color--light, which tracks
+   its built-in schemes but not the per-theme token ladder — without
+   this a theme's headings would fall out of step with its prose. */
 .md-typeset h1,
 .md-typeset h2,
 .md-typeset h3 {
   color: var(--color-text-primary);
+}
+
+/* The theme tightens its tracking for a proportional face (-0.01em on
+   prose, -0.025em on h1/h2). JetBrains Mono is drawn for a fixed
+   advance, so prose keeps the face's own spacing and the two display
+   headings take only a hair of tightening. */
+.md-typeset,
+.md-typeset h3,
+.md-typeset h4,
+.md-typeset h5,
+.md-typeset h6 {
+  letter-spacing: 0;
+}
+
+.md-typeset h1,
+.md-typeset h2 {
+  letter-spacing: -0.01em;
 }
 
 .md-typeset h1 {
@@ -682,7 +742,23 @@ tt {
   box-shadow: none;
 }
 
-/* Filename header rendered from ```lang title="file.ext" fences. Material
+/* The block-level code nests inside the pre's 1px border, so its
+   corners take the pre's radius less that border. The theme rounds it
+   further than the frame holding it, which would leave slivers of the
+   pre's ground showing at the corners. */
+.md-typeset pre > code {
+  border-radius: 3px;
+}
+
+/* Admonitions and collapsible blocks keep the theme's own look (a
+   tinted, borderless panel) and take the surface recipe's radius, so
+   they sit square with the code fences and tables around them. */
+.md-typeset .admonition,
+.md-typeset details {
+  border-radius: 4px;
+}
+
+/* Filename header rendered from ```lang title="file.ext" fences. The theme
    styles span.filename with its own code-bg variable, which doesn't exist
    in this palette — restyle it as the top edge of the surrounding surface,
    in the site's label style (minus uppercase: filenames keep their case). */
@@ -718,8 +794,19 @@ tt {
 
 /* Tables */
 
+/* The theme hangs a table's scroll wrapper 0.8rem past the column on
+   both sides and pads the table back in. The overhang would reach
+   across the frame's side lines on a narrow window, and nothing here
+   needs it, so wrapper and table keep to the column. */
+.md-typeset__scrollwrap {
+  margin-left: 0;
+  margin-right: 0;
+}
+
 .md-typeset__table {
   width: 100%;
+  padding-left: 0;
+  padding-right: 0;
 }
 
 .md-typeset__table table:not([class]) {
@@ -730,6 +817,9 @@ tt {
 
 .md-typeset table:not([class]) {
   width: 100%;
+  /* The surface recipe: the theme's own table ground is its stock
+     scheme background, which follows none of the per-theme tokens. */
+  background: var(--color-surface);
   border: 1px solid var(--color-border);
 }
 
@@ -807,7 +897,7 @@ tt {
 
 /* Homepage attribution line, pinned to the bottom of the page.
 
-   Material's .md-main flex-grows to fill the viewport, but that slack
+   The theme's .md-main flex-grows to fill the viewport, but that slack
    space normally sits below the content column. On the homepage only
    (gated by :has(.keep-ascii)) the chain down to the article is made to
    stretch through it, so the attribution's margin-top:auto sinks it to
@@ -1027,6 +1117,54 @@ tt {
 
   .register-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Below its 720px breakpoint the theme lets a top-level code fence and
+   a tab strip bleed to the viewport edges and squares their corners.
+   Those edges lie outside the terminal frame here, so a bled block was
+   cut by the frame's side lines. Both keep the content column's width
+   and the surface recipe's corners at every width. */
+@media screen and (max-width: 44.984375em) {
+  .md-content__inner > pre,
+  .md-content__inner > .highlight {
+    margin-left: 0;
+    margin-right: 0;
+  }
+
+  .md-content__inner > .highlight > pre > code {
+    border-radius: 3px;
+  }
+
+  .md-content__inner > .tabbed-set .tabbed-labels {
+    max-width: 100%;
+    margin: 0;
+    scroll-padding-inline-start: 0;
+  }
+
+  [dir] .md-content__inner > .tabbed-set .tabbed-labels ~ .tabbed-control {
+    margin-left: 0;
+    margin-right: 0;
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  /* A table of three or more columns gives up the fixed layout at
+     this width. Equal columns a few characters wide broke every word
+     mid-letter. Sized by content instead, a column is never narrower
+     than its longest word, and a table that cannot fit scrolls
+     sideways inside its wrapper. One- and two-column tables fit and
+     keep the fixed layout. */
+  .md-typeset__table table:not([class]):has(th:nth-child(3)) {
+    table-layout: auto;
+  }
+
+  .md-typeset table:not([class]):has(th:nth-child(3)) th,
+  .md-typeset table:not([class]):has(th:nth-child(3)) td {
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+    word-break: normal;
+    overflow-wrap: normal;
   }
 }
 

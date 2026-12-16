@@ -41,12 +41,13 @@ badges, as the README of Kiln has them.
 | `tests/selftest.sh` | test, workstation and pipeline | Runs the checks of the scanner and of the verifier, which need neither root nor device-mapper, and the static checks of every script, and ends with `RESULT: PASS` or `RESULT: FAIL` |
 | `tests/unit-check.sh` | test, workstation and pipeline | Builds `keep` and its parts twice, statically and with the sanitizers of the compiler, and checks each against an independent source: `hashlib`, Python's `json`, `cryptsetup`, AVML |
 | `tests/keep-unit.c` | test | Runs one part of the program at a time, for `unit-check.sh`, and counts the pages of a file or of a block device that lie in the page cache, for `compat-check.sh` as well |
-| `docs/`, `overrides/`, `mkdocs.yml` | GitHub Pages | The pages of Keep, built with Material for MkDocs: the home page `index.md` and the sections `installation.md`, `usage.md` and `about.md`, the stylesheet `stylesheets/extra.css`, the page scripts in `javascripts/`, the fonts in `assets/fonts/`, and the templates in `overrides/` |
-| `requirements.in`, `requirements.txt` | pipeline, workstation | The packages that build the pages: MkDocs and Material, and in the second file every package they bring along, each with its version and its SHA-256 |
-| `tests/pages-check.sh` | test, workstation and pipeline | Builds the pages with `mkdocs build --strict` and reads what was built: the pages, the frame, that nothing is loaded from another host, the version, the references |
+| `docs/`, `overrides/`, `zensical.toml` | GitHub Pages | The pages of Keep, built with Zensical: the home page `index.md` and the sections `installation.md`, `usage.md` and `about.md`, the stylesheet `stylesheets/extra.css`, the page scripts in `javascripts/`, the fonts in `assets/fonts/`, and the templates in `overrides/` |
+| `requirements.in`, `requirements.txt` | pipeline, workstation | The packages that build the pages: Zensical, and in the second file every package it brings along, each with its version and its SHA-256 |
+| `tests/pages-check.sh` | test, workstation and pipeline | Builds the pages with `zensical build --strict` and reads what was built: the pages, the frame, that nothing is loaded from another host, the links and files of a page, the version, the references |
+| `tests/pipeline.sh` | pipeline | What the workflows share: which checks a change needs (`plan`), whether a commit has passed them already (`passed`), and the installation of packages on a runner (`apt`) |
 | `LICENSE` | | The MIT licence of Keep, with the name of its author |
 | `README.md` | GitHub | The front of the repository: the word Keep as `docs/assets/images/keep-logo-readme.svg`, the sentence of the home page, and badges for the pages, the stars, the forks and the licence |
-| `.github/workflows/` | GitHub | `checks.yml` runs the self-test and the unit checks, builds and reads the pages, builds `keep` and keeps the file, and runs `compat-check.sh` on three runner images, one of them arm64, on every push. `distros.yml` runs it in guests of ten distribution releases. `pages.yml` builds the pages and publishes them from `main`. `release.yml` publishes a release: `keep` for x86-64 and for arm64 as the pipeline builds them from `main`, each with its SHA-256 |
+| `.github/workflows/` | GitHub | `checks.yml` runs the self-test and builds `keep` and keeps the file on every push, and, where the change needs it, the unit checks, the check of the pages and `compat-check.sh` on three runner images, one of them arm64. `distros.yml` runs it in guests of ten distribution releases. `pages.yml` builds the pages and publishes them from `main`. `release.yml` publishes a release: `keep` for x86-64 and for arm64 as the pipeline builds them from `main`, each with its SHA-256 |
 
 `kcore-keyscan.c` includes `src/keyscan.h`, and the `Makefile` at the root builds `keep` from
 `src/` and from `kcore-keyscan.c`, so the scanner stays at the root. `vkverify.py` stands
@@ -1362,8 +1363,15 @@ line `in use` and the word of one refusal, came after the last run that passed a
   read on the guest of Debian 12: the main run, the two preflights, the user without
   `CAP_SYS_RAWIO`, and the runs with integrity and on the volume in re-encryption. The
   runs of the runner images of that commit were ended by the next push before their end.
-- The run of the corrected check had not ended when 2.1 went to `main`: the author's
-  word was that the runs on the other systems are no condition of it.
+- Commit `bf1489d` has that program and the corrected check. All ten guests ended with
+  `RESULT: PASS`, each naming its tool as `keep 2.1`: nine with 26 `PASS` and no other
+  line, and openSUSE Leap 16.1 with 23 `PASS` and two `SKIP`, the part with integrity and
+  the user with capabilities. Its image came from the site of openSUSE at the first
+  request, so the list of mirrors was not asked in a run of the pipeline. The kernels and
+  the cryptsetup were those of "Systems checked". The outputs were counted and not read
+  line by line.
+- The three runner images had not ended their run of that commit when 2.1 went to `main`:
+  the author's word was that the runs on the other systems are no condition of it.
 
 The tables of both kinds of volume were first seen on a guest emulated on the workstation
 (Ubuntu 24.04.5, kernel 6.8.0-147-generic, cryptsetup 2.7.0), and `compat-check.sh` passed
@@ -1680,7 +1688,7 @@ connected. It is one run, minutes after the start:
    `tests/unit-check.sh` against an independent source and runs there with the sanitizers of
    the compiler as well.
 5. Python is standard library only and is run with `-I`. This is said of `vkverify.py` and of
-   the checks. MkDocs, which builds the pages, is no tool of Keep: it runs on a workstation
+   the checks. Zensical, which builds the pages, is no tool of Keep: it runs on a workstation
    and in the pipeline, from the packages of `requirements.txt`.
 6. What is downloaded is pinned by a checksum and refused on a mismatch: the binary of AVML
    for the checks (`tests/get-avml.sh`), the cloud images of the guests
@@ -1713,14 +1721,14 @@ and its parts, and `tests/pages-check.sh` for the pages. The pipeline runs the f
 ```bash
 tests/selftest.sh
 tests/unit-check.sh
-MKDOCS=~/keep-pages/bin/mkdocs tests/pages-check.sh
+ZENSICAL=~/keep-pages/bin/zensical tests/pages-check.sh
 ```
 
 The self-test begins with the static checks: `bash -n` and `shellcheck -S warning` on every
 script of `tests/`, a compile of the two Python files, and a static build of the scanner with
 `-Wall -Werror`.
 
-`tests/pages-check.sh` builds the pages with MkDocs and ends with `RESULT: PASS` as well. It
+`tests/pages-check.sh` builds the pages with Zensical and ends with `RESULT: PASS` as well. It
 needs the packages of `requirements.txt`, so it is a script of its own and the self-test
 does not run it. What it reads in the built pages is said in "The pipeline and the page".
 
@@ -2016,11 +2024,12 @@ from each the disk byte for byte and prove both keys.
 
 ## The pipeline and the page
 
-- `checks.yml` has four jobs on every push and pull request. `selftest` runs
+- `checks.yml` has five jobs on every push and pull request. `plan` says which of the others
+  the change needs. `selftest` runs
   `tests/selftest.sh -a` and `tests/unit-check.sh -a`, the second with AVML, which
   `tests/get-avml.sh` fetches by its pinned SHA-256 and which converts the images of `keep`,
   on the runner images `ubuntu-24.04` for x86-64 and `ubuntu-24.04-arm` for arm64.
-  `pages` installs MkDocs by the hashes of `requirements.txt` and runs `tests/pages-check.sh`.
+  `pages` installs Zensical by the hashes of `requirements.txt` and runs `tests/pages-check.sh`.
   `build` builds `keep` with `make` on both of those images, looks that the file is static,
   names its version and refuses a wrong option with status 2, and keeps the file with its
   SHA-256 as an artifact: `keep` for x86-64 and `keep-arm64`.
@@ -2030,6 +2039,47 @@ from each the disk byte for byte and prove both keys.
   `/proc/kcore`. No part of it may be skipped there. The run on arm64 takes 50 minutes, of
   which the build with the sanitizers reads an image of the 16 GiB of the runner for 9, so
   the job has 90.
+- The checks are not all run for every change, from 2026-12-01 on. Before that day every push
+  ran all of them, and a commit that changed a sentence of a page took 33 to 44 minutes
+  twice, once on its branch and once on `main`. Of a run of 34 minutes the jobs took: `pages`
+  14 seconds, `build` 22 seconds, `selftest` 5 minutes, of which `unit-check.sh` took over
+  four, and each of the two `compat` jobs of that day 33 minutes, of which `compat-check.sh`
+  took 32.
+  That half hour is work and no waiting: the runner has 16 GiB of memory, `compat` takes an
+  image of it two or three times, has AVML take one more, and `keep` searches the memory for
+  keys in every one of its runs, most of which are repeated with the build that has the
+  sanitizers. A job of `distros.yml`, whose guest has little memory, takes six to eight
+  minutes with the same script.
+  - `tests/pipeline.sh plan` reads the names of the files that a change touches. The change
+    needs the checks of the program, `unit-check.sh` and `compat`, unless every file is one
+    that the script knows as no part of the program and of its checks: the pages and what
+    builds them, `README.md`, `CLAUDE.md`, `LICENSE`, `.gitignore`, the settings of
+    dependabot, `tests/selftest.sh`, and the workflows `pages.yml`, `release.yml` and
+    `distros.yml`. A file it does not know counts as the program. The check of the pages is
+    needed where a file of the pages is touched, or the program, whose version they name.
+    `selftest.sh` holds the lists against the files of the repository.
+  - A branch is compared with `main` where it left it, so its checks cover all it adds,
+    whatever the last push brought. A push to `main` is compared with the commit before it.
+    A pull request is compared with its base. A run started by hand is compared with nothing
+    and runs every check, as does a push whose commit before is not known.
+  - Where the commit that arrives on `main` has passed the checks already, as the head of the
+    branch it came from, `main` does not run them again: `tests/pipeline.sh passed` finds
+    the earlier run for the same commit in which the jobs ran. Where it finds none, or GitHub
+    cannot be asked, the checks run.
+  - `selftest.sh` and `build` run for every change. `build` is the record of what a commit
+    builds, which `release.yml` asks for.
+  - A job that is left out counts as passed in the result of a run. So `release.yml` does
+    not take any run that ended with success: it asks `pipeline.sh passed` for one in which
+    `compat` ran. For a commit that touched no part of the program there is none, and the
+    checks are started by hand from `main` before the release.
+  - On `main` no run ends another: each push has its own. Before, a push to `main` ended the
+    run of the push before it, and with a comparison against the commit before, the checks
+    of that earlier push would have been lost. On a branch a new push ends the run before.
+  - A proposal of dependabot is checked as a pull request and no longer as a push as well.
+  - Packages are installed through `tests/pipeline.sh apt`. An `apt-get update` that could
+    not reach every source is no error by itself. On 2026-11-26 the run of `distros.yml` for
+    the commit of release 2.0 failed in one job because `packages.microsoft.com`, a source
+    of the runner image that Keep takes nothing from, answered 403.
 - So every run of `compat` and of `distros.yml` is a run of `keep` against the cryptsetup and
   the dmsetup of that system. In the build with the sanitizers that `compat` runs at the same
   places, the search of memory is compiled without them, because with them it takes eight
@@ -2055,7 +2105,8 @@ from each the disk byte for byte and prove both keys.
   pin decides which file is used, whatever address gave it.
 - `release.yml` publishes a release. It is started by hand from `main` and takes no input:
   the version is the one that the program names, and the tag is `v` and that version. It
-  ends without a release where `checks.yml` has not ended with success for the commit, where
+  ends without a release where `checks.yml` has not ended with success for the commit in a
+  run in which `compat` ran, where
   the version is none of a release, as `2.0-rc1` is none, where the tag is there, and where
   a file that it builds is not byte for byte the file that the job `build` of those checks
   built from the same commit. From 2.1 on this is asked of two files: its job `arm64` builds
@@ -2087,8 +2138,14 @@ from each the disk byte for byte and prove both keys.
   carries `musl-copyright.txt`, which the About page names in its section on the licence.
 - Actions are pinned by commit hash with the release in a comment. `dependabot.yml` proposes
   their updates.
-- `pages.yml` builds the pages with `mkdocs build --strict` and publishes `site/`, from `main`
-  only.
+- `pages.yml` builds the pages with `zensical build --strict` and publishes `site/`, from `main`
+  only. It has two jobs. `build` runs `tests/pages-check.sh` first, so pages that do not pass
+  are not published, and keeps what it built. `deploy` publishes that. They were one job up
+  to 2026-12-01, and two of the 19 runs that a push had started failed, on 2026-11-28 and 2026-11-29:
+  the step that publishes asked GitHub for what the step before had kept half a second
+  earlier and was told that nothing was there. The second attempt of such a run found two
+  copies and failed too, and the pages were then published by a run started by hand. A run
+  that publishes is no longer ended by a later one, which waits.
 - The pages describe `keep` in the version of `KEEP_VERSION`, which
   `pages-check.sh` compares with what the built pages name and `selftest.sh` with their
   sources: the screen on the installation page, the version on the frame of every page,
@@ -2097,21 +2154,61 @@ from each the disk byte for byte and prove both keys.
   no release, as one with a suffix, the address they ask for leads nowhere, and the home
   page is then to be given something else to offer. A sentence on the pages follows rule 8
   like any other: it comes from the source of a version or from a run, and says which.
-- The pages are built with Material for MkDocs, in the setup of the site of Kiln
-  (github.com/nafud/Kiln): its `mkdocs.yml`, its templates in `overrides/`, its stylesheet
+- The pages are built with Zensical, in the setup of the site of Kiln
+  (github.com/nafud/Kiln): its `zensical.toml`, its templates in `overrides/`, its stylesheet
   `docs/stylesheets/extra.css` and its page scripts in `docs/javascripts/`, with `kiln` in
   their names turned into `keep`. A change of the look or of what the pages do starts from
   what Kiln does, and is taken over from there.
+  - Zensical is the successor of Material for MkDocs by the same authors, and the pages
+    were built with Material for MkDocs up to 2026-12-01. Kiln moved first, and Keep took its
+    move over: `zensical.toml` in place of `mkdocs.yml`, the `modern` variant of the theme,
+    which is its default look, and the templates written for MiniJinja, in which the entries
+    of the navigation are `nav.items` and reading a field of a value that is not there ends
+    the build. The pinned version is 0.1.4, of a 0.x line with a release about every week.
+    A newer version can rename what the stylesheet and the scripts hook in the theme, which
+    `pages-check.sh` reads for, and can change the look, which it does not see: the pages
+    are looked at after an update.
   - Left out of Kiln's setup: the jump palette (`quick-jump.js`, its rules in the stylesheet
-    and the bar of the home page), the search plugin with its index, and the content widgets
-    (`widgets.js`). `mkdocs.yml` has `plugins: []`, and the header template renders no search
-    form.
+    and the bar of the home page), the search with its index, and the content widgets
+    (`widgets.js`). The search is on by default, so `zensical.toml` turns it off, and the
+    header template renders no search form. The builder still writes a `search.json`, which
+    has no entry. Kiln's plugin for the description of a page is left out as well: every
+    page has the sentence of `site_description`, as before.
+  - Two plugins of the builder are on, as in Kiln. `privacy` is used for one thing: it gives
+    every link to another site `target="_blank"` and `rel="noopener"` when the pages are
+    built, also with JavaScript off, and the script `external-links.js` that did this is
+    gone. It downloads nothing (`assets = false`). `minify` shortens the stylesheet and the
+    page scripts and names them `extra.min.css` and `*.min.js`: a script that is added to
+    `extra_javascript` is added to its `js_files` too. The HTML is not shortened, because
+    `pages-check.sh` reads it as it is written.
+  - `--strict` ends the build for a link to a page that is not there and for a `#place`
+    that no heading has. It does not look at a picture or another file, at a link written
+    from the root of the host, or at an entry of the navigation. `pages-check.sh` reads the
+    built pages for these, since every page has the navigation on its frame.
+  - The theme has no footer on these pages any more: `overrides/main.html` empties its
+    block, as it empties the sidebars, where the stylesheet hid it before. The same template
+    titles the home page `Keep` alone. The builder does not mark the home page for the
+    theme, so the template knows it by its address, and `index.md` has a front matter with
+    `title: Home`, the one page that has one, because a page without a first heading would
+    be named `Index`.
+  - What the theme does with keys: `,` and `p` lead to the page before and `.` and `n` to
+    the next. `key-nav.js` takes all four away, so that a key does what the About page lists
+    and nothing else. This was found in Kiln on Material for MkDocs as well, where `,` and
+    `.` had switched pages unnoticed.
+  - Taken over from Kiln on the same day, three corrections that were needed before the
+    move too. A link to a heading or to a reference puts it on the line where `h` and `l`
+    put a heading, 41 pixels down, where it had stood 117 pixels down: the theme adds a
+    margin of its own for a taller header. On a screen narrower than 720 pixels a code
+    block and a sample of the screen of `keep` no longer reach past the lines of the frame,
+    the text keeps the same distance from the side lines as from the upper and lower one
+    (it was 4 pixels), and a table of three or more columns is as wide as its words need
+    and can be moved sideways, where its words had been broken letter by letter.
   - Added to Kiln's stylesheet, in one block before its rules for narrow screens: the tones
     of a sample of the screen of `keep` (three colours that every theme sets), the sentence
     of the home page and its button to the released file, and the size of a citation.
   - The frame of Keep shows the version of the program alone, as `v2.0`, on every page,
     where Kiln's frame shows the path of the page, as `~` or `~/usage`. The header names
-    the section that is open. The version is `extra.keep_version` of `mkdocs.yml`, which
+    the section that is open. The version is `extra.keep_version` of `zensical.toml`, which
     `overrides/main.html` hands to every page in a `meta` element and `page-chrome.js`
     shows. Without that element the frame shows Kiln's path.
   - The themes are Kiln's five in its order: `terminal`, which a reader gets first, `system
@@ -2181,7 +2278,9 @@ from each the disk byte for byte and prove both keys.
   Content-Security-Policy, which the hand-written page before them had.
 - To see the pages on a workstation:
   `python3 -m venv ~/keep-pages && ~/keep-pages/bin/pip install --require-hashes -r
-  requirements.txt && ~/keep-pages/bin/mkdocs serve`.
+  requirements.txt && ~/keep-pages/bin/zensical serve`, in the directory of the repository.
+  The pages are then at `http://localhost:8000/Keep/`. The builder keeps a cache in `.cache/`
+  and writes `site/`, and git ignores both.
 - `requirements.txt` is written by `pip-compile --generate-hashes` from `requirements.in`
   (pip-tools 7.7.0, with Python 3.13). The packages were installed from it with Python 3.12
   and 3.13.
@@ -2213,17 +2312,22 @@ from each the disk byte for byte and prove both keys.
     plugin `dm_dump` of Volatility 2 was looked for and not found in its wiki or in the
     repository of its community plugins, so the page does not name one.
   - The section on earlier work is no systematic review, which it says.
-  - The build of Material for MkDocs 9.8.2 says of itself that it reaches its end of life
-    on May 5, 2027, with fixes until then, and names Zensical as its successor. Keep took
-    the setup of Kiln over with 9.8.1. 9.8.2 came as a proposal of dependabot: its two
-    hashes are those that PyPI states for the release, and the pages it builds differ from
-    those of 9.8.1 in the line that names the generator and in nothing else.
+  - Material for MkDocs, which built the pages before, reaches its end of life on May 5,
+    2027, as its build 9.8.2 says of itself, and names Zensical as its successor. That is why
+    the pages moved.
+  - The pages as Zensical builds them were compared with those of Material for MkDocs 9.8.1
+    in Chromium at 1280 and at 390 pixels: the four pages look the same but for what the
+    list above names. The keys, the five themes, a link to a reference, the copy button, the
+    page for an address that is not there and the pages without JavaScript were tried in
+    that browser, from a local server and not from GitHub Pages. No other browser was tried.
+  - The packages of `requirements.txt` were installed by their hashes with Python 3.12 and
+    3.13, and `pages-check.sh` ended with `RESULT: PASS` with the first.
 
 ## Systems checked
 
 `compat-check.sh` passed on these systems, each with memory images: with `keep` 2.0 on the
-twelve x86-64 systems, and with 2.1 as it was at the commit that the last column names (see
-"Where it has run"). A row names the kernel and the cryptsetup of the latest run that passed,
+twelve x86-64 systems, and with 2.1 at the commit that the last column names (see "Where it
+has run"): `bf1489d` has the program of 2.1, and `c26feb8` has it before its last change. A row names the kernel and the cryptsetup of the latest run that passed,
 and the XTS driver that the kernel chose in that run. The driver follows the processor of the machine behind the
 runner, which a guest under KVM sees as its own: the guests of Debian 13, AlmaLinux 10.3,
 Rocky Linux 10.3 and openSUSE Leap 16.1 each used `xts-aes-vaes-avx2` in one run and
@@ -2237,16 +2341,16 @@ kernel and the XTS driver: the image `ubuntu-24.04` had `xts-aes-vaes-avx2` in o
 
 | System | Kernel | cryptsetup | Key option | XTS driver | `keep` |
 |---|---|---|---|---|---|
-| Debian 13 | 6.12.117+deb13-amd64 | 2.7.5 | `--volume-key-file` | `xts-aes-vaes-avx10_512` | 2.0, 2.1 at `c26feb8` |
-| Debian 12 | 6.1.0-56-amd64 | 2.6.1 | `--volume-key-file` | `xts-aes-aesni` | 2.0, 2.1 at `c26feb8` |
-| Ubuntu 26.04.1 | 7.0.0-43-generic | 2.8.4 | `--volume-key-file` | `xts-aes-vaes-avx512` | 2.0, 2.1 at `c26feb8` |
-| Ubuntu 24.04.5 | 6.8.0-147-generic | 2.7.0 | `--volume-key-file` | `xts-aes-aesni` | 2.0, 2.1 at `c26feb8` |
-| Fedora 45 | 7.2.11-300.fc45.x86_64 | 2.8.9 | `--volume-key-file` | `xts-aes-vaes-avx512` | 2.0, 2.1 at `c26feb8` |
-| AlmaLinux 10.3 | 6.12.0-264.16.1.el10_3.x86_64 | 2.8.6 | `--volume-key-file` | `xts-aes-vaes-avx10_512` | 2.0, 2.1 at `c26feb8` |
-| AlmaLinux 9.9 | 5.14.0-741.22.1.el9_9.x86_64 | 2.8.6 | `--volume-key-file` | `xts-aes-aesni` | 2.0, 2.1 at `c26feb8` |
-| Rocky Linux 10.3 | 6.12.0-264.16.1.el10_3.x86_64 | 2.8.6 | `--volume-key-file` | `xts-aes-vaes-avx10_512` | 2.0, 2.1 at `c26feb8` |
-| openSUSE Leap 16.1, Build3.49 | 6.12.0-160100.9-default | 2.8.4 | `--volume-key-file` | `xts-aes-vaes-avx10_512` | 2.0 with Build3.23, 2.1 at `c570e03`, without the part with integrity and, with 2.1, without the user with capabilities |
-| Arch Linux, image of 2026-11-15 | 7.3.4-arch1-2 | 2.8.9 | `--volume-key-file` | `xts-aes-vaes-avx512` | 2.0, 2.1 at `c26feb8` |
+| Debian 13 | 6.12.117+deb13-amd64 | 2.7.5 | `--volume-key-file` | `xts-aes-vaes-avx10_512` | 2.0, 2.1 at `bf1489d` |
+| Debian 12 | 6.1.0-56-amd64 | 2.6.1 | `--volume-key-file` | `xts-aes-aesni` | 2.0, 2.1 at `bf1489d` |
+| Ubuntu 26.04.1 | 7.0.0-43-generic | 2.8.4 | `--volume-key-file` | `xts-aes-vaes-avx2` | 2.0, 2.1 at `bf1489d` |
+| Ubuntu 24.04.5 | 6.8.0-147-generic | 2.7.0 | `--volume-key-file` | `xts-aes-aesni` | 2.0, 2.1 at `bf1489d` |
+| Fedora 45 | 7.2.11-300.fc45.x86_64 | 2.8.9 | `--volume-key-file` | `xts-aes-vaes-avx512` | 2.0, 2.1 at `bf1489d` |
+| AlmaLinux 10.3 | 6.12.0-264.16.1.el10_3.x86_64 | 2.8.6 | `--volume-key-file` | `xts-aes-vaes-avx10_512` | 2.0, 2.1 at `bf1489d` |
+| AlmaLinux 9.9 | 5.14.0-741.22.1.el9_9.x86_64 | 2.8.6 | `--volume-key-file` | `xts-aes-aesni` | 2.0, 2.1 at `bf1489d` |
+| Rocky Linux 10.3 | 6.12.0-264.16.1.el10_3.x86_64 | 2.8.6 | `--volume-key-file` | `xts-aes-vaes-avx10_512` | 2.0, 2.1 at `bf1489d` |
+| openSUSE Leap 16.1, Build3.49 | 6.12.0-160100.9-default | 2.8.4 | `--volume-key-file` | `xts-aes-vaes-avx10_512` | 2.0 with Build3.23, 2.1 at `bf1489d`, without the part with integrity and, with 2.1, without the user with capabilities |
+| Arch Linux, image of 2026-11-15 | 7.3.4-arch1-2 | 2.8.9 | `--volume-key-file` | `xts-aes-vaes-avx512` | 2.0, 2.1 at `bf1489d` |
 | Ubuntu 24.04.5, runner image | 7.0.0-1018-aws | 2.7.0 | `--volume-key-file` | `xts-aes-vaes-avx512` | 2.0, 2.1 at `c26feb8`, also the build with the sanitizers |
 | Ubuntu 22.04.5, runner image | 6.8.0-1073-azure | 2.4.3 | `--master-key-file` | `xts-aes-aesni` | 2.0, 2.1 at `c26feb8`, also the build with the sanitizers |
 | Ubuntu 24.04.5, runner image for arm64 | 7.0.0-1020-azure | 2.7.0 | `--volume-key-file` | `xts-aes-ce` | 2.1 at `c26feb8`, also the build with the sanitizers |

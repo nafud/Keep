@@ -1,27 +1,32 @@
 #!/bin/bash
-# pages-check.sh [-h] : builds the pages of Keep with MkDocs and looks at what was built.
+# pages-check.sh [-h] : builds the pages of Keep with Zensical and looks at what was built.
 #
-#   tests/pages-check.sh                      mkdocs is the one on PATH
-#   MKDOCS=/path/to/mkdocs tests/pages-check.sh
+#   tests/pages-check.sh                      zensical is the one on PATH
+#   ZENSICAL=/path/to/zensical tests/pages-check.sh
 #
-# The pages are built from mkdocs.yml, docs/ and overrides/ into a temporary directory, with
-# --strict, so that a link between the pages without its target ends the build. Then the built
-# pages are read:
+# zensical.toml, docs/ and overrides/ are copied into a temporary directory and built there,
+# with --strict, so that a link between the pages without its target ends the build. Then the
+# built pages are read:
 #
 #   pages      the home page, the three sections and the page for an address that is not there
-#   frame      every page has the three sections on its frame in the order of mkdocs.yml, and
-#              its own marked
+#   frame      every page has the three sections on its frame in the order of zensical.toml,
+#              and its own marked
 #   own        a page loads nothing from another host: every script, stylesheet, font and
 #              picture is a file of the site itself
-#   theme      what the stylesheet and the scripts hook in Material is still in the built pages,
-#              and what they removed is not: sidebars, the search and Kiln's palette
+#   links      what --strict does not look at: every link, script, stylesheet and picture of a
+#              page leads to a file of the site, and to a place in it where it names one, none
+#              is written from the root of the host, and a link to another site opens in a tab
+#              of its own
+#   theme      what the stylesheet and the scripts hook in the theme is still in the built
+#              pages, and what they removed is not: sidebars, the footer, the search and Kiln's
+#              palette
 #   version    the pages name the version of the C program, KEEP_VERSION, and no other: the
 #              screen of the installation page, the frame of every page and the file that the
 #              home page offers
 #   references every reference of the About page is cited and every citation has its reference
 #
 # It reads the repository and writes into a temporary directory, which it removes. It needs
-# mkdocs with the packages of requirements.txt and python3. Exit status 0 with RESULT: PASS,
+# zensical with the packages of requirements.txt and python3. Exit status 0 with RESULT: PASS,
 # 1 with RESULT: FAIL or where the pages cannot be built, 2 for a wrong option.
 set -u
 cd "$(dirname "$0")/.." || exit 1
@@ -36,8 +41,8 @@ done
 shift $((OPTIND - 1))
 [ $# -eq 0 ] || { usage >&2; exit 2; }
 
-MKDOCS=${MKDOCS:-mkdocs}
-command -v "$MKDOCS" > /dev/null || { echo "pages-check.sh: no mkdocs: pip install --require-hashes -r requirements.txt" >&2; exit 1; }
+ZENSICAL=${ZENSICAL:-zensical}
+ZENSICAL=$(command -v "$ZENSICAL") || { echo "pages-check.sh: no zensical: pip install --require-hashes -r requirements.txt" >&2; exit 1; }
 T=$(mktemp -d) || exit 1
 trap 'rm -rf "$T"' EXIT
 FAILED=0
@@ -49,18 +54,20 @@ check() {
 }
 
 echo "==== the pages of Keep"
-"$MKDOCS" --version
-# The notice of the theme about its successor is no part of the build.
-if ! NO_MKDOCS_2_WARNING=1 "$MKDOCS" build --strict --site-dir "$T/site" > "$T/build.txt" 2>&1; then
-    fail "mkdocs build --strict"
+"$ZENSICAL" --version
+# The build has no option for where it writes: it writes site/ and its cache beside the
+# configuration, so the sources are built as a copy.
+cp -R zensical.toml docs overrides "$T/" || exit 1
+if ! (cd "$T" && "$ZENSICAL" build --strict) > "$T/build.txt" 2>&1; then
+    fail "zensical build --strict"
     sed 's/^/      /' "$T/build.txt"
     echo; echo "RESULT: FAIL"; exit 1
 fi
-pass "mkdocs build --strict"
+pass "zensical build --strict"
 
 built() {
     python3 -I - "$T/site" "$1" << 'EOF'
-import glob, os, re, sys
+import glob, html, json, os, re, sys, urllib.parse
 site, what = sys.argv[1], sys.argv[2]
 SECTIONS = ["installation", "usage", "about"]
 HOME = "https://nafud.github.io/Keep/"      # site_url: the page for a missing address names its files by it
@@ -119,25 +126,73 @@ elif what == "own":
     if not files:
         bad.append("no page was built")
 
+elif what == "links":
+    ids = {}
+    def places(path):
+        if path not in ids:
+            ids[path] = set(re.findall(r'\s(?:id|name)="([^"]*)"', open(path, encoding="utf-8").read()))
+        return ids[path]
+    for path in sorted(glob.glob(os.path.join(site, "**", "*.html"), recursive=True)):
+        shown = os.path.relpath(path, site)
+        text = open(path, encoding="utf-8").read()
+        for attrs in re.findall(r"<a\b([^>]*)>", text):
+            m = re.search(r'\bhref="(https?://[^"]*)"', attrs)
+            if m and not m.group(1).startswith(HOME):
+                rel = re.search(r'\brel="([^"]*)"', attrs)
+                if 'target="_blank"' not in attrs or not rel or "noopener" not in rel.group(1).split():
+                    bad.append("%s: the link to %s does not open in a tab of its own" % (shown, m.group(1)))
+        if shown == "404.html":
+            continue                            # served at any depth, so its addresses begin at the root
+        for ref in re.findall(r'\s(?:href|src)="([^"]*)"', text):
+            ref = html.unescape(ref)
+            if re.match(r"[a-zA-Z][a-zA-Z0-9+.-]*:|//", ref):
+                continue                        # another site, or data: and mailto:
+            if ref.startswith("/"):
+                bad.append("%s: %s is written from the root of the host" % (shown, ref))
+                continue
+            target, _, place = ref.partition("#")
+            target = urllib.parse.unquote(target.split("?", 1)[0])
+            found = os.path.normpath(os.path.join(os.path.dirname(path), target)) if target else path
+            if os.path.isdir(found):
+                found = os.path.join(found, "index.html")
+            if not os.path.isfile(found):
+                bad.append("%s: %s leads to no file of the site" % (shown, ref))
+            elif place and found.endswith(".html") and urllib.parse.unquote(place) not in places(found):
+                bad.append("%s: %s names a place that its page does not have" % (shown, ref))
+
 elif what == "theme":
     home, usage = pages[""] or "", pages["usage"] or ""
-    for hook in ['data-md-component="dialog"', "md-logo", "__palette", 'data-md-component="palette"', "md-main__inner",
-                 "md-content__inner", "md-typeset", "md-header", "md-container", "md-footer", "data-md-color-scheme",
-                 "data-md-color-primary", "data-md-color-accent", "keep-js", "keep-header__nav"]:
+    for hook in ['data-md-component="dialog"', 'data-md-component="progress"', "md-logo", "md-skip", "__palette",
+                 'data-md-component="palette"', "md-main__inner", "md-content__inner", "md-typeset", "md-header",
+                 "md-container", "data-md-color-scheme", "data-md-color-primary", "data-md-color-accent", "keep-js",
+                 "keep-header__nav"]:
         if hook not in home:
             bad.append("the home page has no %s: the theme has changed below extra.css, the page scripts or overrides/" % hook)
     if len(re.findall(r'name="__palette"', home)) != 5:
         bad.append("the home page does not offer five themes")
+    if "<title>Keep</title>" not in home:
+        bad.append("the home page is not titled Keep alone: the htmltitle block of overrides/main.html")
     if "md-sidebar" in usage:
         bad.append("a page has sidebars again: overrides/main.html no longer empties them")
+    if "md-footer" in usage:
+        bad.append("a page has the footer of the theme again: overrides/main.html no longer empties it")
     if missing is not None and "keep-404" not in missing:
         bad.append("404.html is not the page of overrides/404.html")
     for name, text in list(pages.items()) + [("404", missing)]:
-        for gone in ["md-search", "keep-jump", "quick-jump", "widgets.js"]:
+        for gone in ["md-search", 'data-md-component="search"', "keep-jump", "quick-jump", "widgets.js"]:
             if text and gone in text:
                 bad.append("%s: %s is in the page" % (name or "index", gone))
+    # With its search off the builder still writes search.json, without an entry.
+    index = os.path.join(site, "search.json")
+    if os.path.isfile(index) and json.load(open(index, encoding="utf-8")).get("items"):
+        bad.append("a search index was built")
     if os.path.exists(os.path.join(site, "search")):
         bad.append("a search index was built")
+    bundles = glob.glob(os.path.join(site, "assets", "stylesheets", "modern", "main.*.min.css"))
+    css = open(bundles[0], encoding="utf-8").read() if bundles else ""
+    for hook in ["md-code__button", "data-md-type=copy", "--md-code-copy-icon", "--md-accent-fg-color", "--md-hue"]:
+        if hook not in css:
+            bad.append("the stylesheet of the theme has no %s: the copy button or the colours of extra.css" % hook)
 
 elif what == "version":
     source = open("src/triage.h", encoding="utf-8").read()
@@ -152,7 +207,7 @@ elif what == "version":
         for name, text in pages.items():
             named = re.findall(r'<meta name="keep-version" content="([^"]*)"', text or "")
             if named != [version]:
-                bad.append("%s names %s for its frame, not %s: extra.keep_version of mkdocs.yml" % (name or "index", named, version))
+                bad.append("%s names %s for its frame, not %s: extra.keep_version of zensical.toml" % (name or "index", named, version))
         offered = re.findall(r'href="(https://github\.com/nafud/Keep/releases/download/[^"]*)"[^>]*>download keep ([^<]*)<', home)
         if offered != [("https://github.com/nafud/Keep/releases/download/v%s/keep" % version, version)]:
             bad.append("the home page offers %s, not keep %s of the release v%s" % (offered, version, version))
@@ -179,7 +234,8 @@ EOF
 check "the home page, the three sections and 404.html are built" built pages
 check "every page has the three sections on its frame, and its own marked" built frame
 check "a page loads nothing from another host" built own
-check "what the stylesheet and the scripts hook in the theme is there, and no sidebar, search or palette" built theme
+check "every link and file of a page is there, and a link to another site opens in a tab of its own" built links
+check "what the stylesheet and the scripts hook in the theme is there, and no sidebar, footer, search or palette" built theme
 check "the pages name the version of the C program and no other" built version
 check "every reference is cited and every citation leads to its reference" built references
 

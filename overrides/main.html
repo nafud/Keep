@@ -1,14 +1,22 @@
 {#-
   The template of every page, taken from the site of Kiln
-  (github.com/nafud/Kiln, overrides/main.html). Three jobs of Kiln's,
-  and a fourth that Kiln does not have.
+  (github.com/nafud/Kiln, overrides/main.html). Four jobs of Kiln's,
+  and a fifth that Kiln does not have.
 
   Suppresses both sidebars at the template level (the empty site_nav
-  block, the same device overrides/404.html uses): the header nav is
-  the site's navigation, so neither the left nav sidebar nor the right
-  toc is rendered anywhere. The rest is pre-paint.
+  block): the header nav is the site's navigation, so neither the left
+  nav sidebar nor the right toc is rendered anywhere.
 
-  Stamps keep-js on the html element before first paint. extra.css
+  Drops the theme footer the same way (the empty footer block): the
+  statusline on the frame's bottom line is the page's footer chrome.
+
+  Titles the homepage with the site name alone. The stock block keys
+  on page.is_homepage, which the builder does not set, so the homepage
+  would read "Home - Keep"; the canonical URL equals site_url on that
+  page and no other.
+
+  The rest is pre-paint. Stamps keep-js on the html element before
+  first paint. extra.css
   keeps the plain word of the homepage invisible under this class
   until ascii-logo.js has drawn it in characters, so a JS-enabled
   visitor never sees the plain word flash; with JS off the class is
@@ -22,13 +30,23 @@
   is required on font preloads even same-origin, or the preloaded
   response goes unused and the font is fetched twice.
 
-  Names the version of the program, extra.keep_version of mkdocs.yml,
+  Names the version of the program, extra.keep_version of zensical.toml,
   in a meta element. page-chrome.js shows it alone on the frame of every
   page, where Kiln shows the path of the page, as ~/usage.
 -#}
 {% extends "base.html" %}
 
+{% block htmltitle %}
+  {% if page.canonical_url == config.site_url %}
+    <title>{{ config.site_name }}</title>
+  {% else %}
+    {{ super() }}
+  {% endif %}
+{% endblock %}
+
 {% block site_nav %}{% endblock %}
+
+{% block footer %}{% endblock %}
 
 {% block extrahead %}
   {{ super() }}
