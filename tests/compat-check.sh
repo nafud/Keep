@@ -482,7 +482,7 @@ capuser() {
     mkdir "$d/admin" && chown 65534:65534 "$d/admin"
     asuser "$d/keep" -d "$d/admin" > "$d/admin.txt" 2>&1; rc=$?
     c=$(ls -d "$d"/admin/triage_* 2>/dev/null | tail -n 1)
-    [ "$rc" = 1 ] && tr -s '\n ' '  ' < "$d/admin.txt" | grep -q ' volumes FAILED the mapped devices cannot be listed: /dev/mapper/control: Permission denied ' ||
+    [ "$rc" = 1 ] && tr -s '\n ' '  ' < "$d/admin.txt" | grep -q ' volumes FAILED, the mapped devices cannot be listed: /dev/mapper/control: Permission denied ' ||
         echo "with CAP_SYS_ADMIN alone: status $rc, or no line that the mapped devices cannot be listed"
     tr -s '\n ' '  ' < "$d/admin.txt" | grep -q ' run as user 65534, with CAP_SYS_ADMIN, without CAP_SYS_RAWIO, CAP_DAC_READ_SEARCH and CAP_IPC_LOCK ' ||
         echo "with CAP_SYS_ADMIN alone the screen does not name the capabilities that are missing"
@@ -850,6 +850,8 @@ if command -v vgcreate >/dev/null && command -v mkfs.ext4 >/dev/null; then
         case $use in *" and 2 more mounts") ;; *) ok=0 ;; esac
         grep '"name": "kc_l1"' "$L/verdict.json" | grep -q '"in_use": null, ' || ok=0
         tr -s '\n ' '  ' < "$W/lvm/c/screen.txt" | grep -q -F " in use ${use} " || ok=0
+        # the logical volume is unmounted below, and the screen is printed at the end
+        cp "$W/lvm/c/screen.txt" "$W/screen-lvm.txt" 2>/dev/null
         if [ "$ok" = 1 ]; then
             echo "PASS   LVM on LUKS: kc_pv is captured and proven, the logical volumes are not listed as volumes and are named as what kc_pv carries, one mounted at ten places and one as swap"
         else
@@ -1017,7 +1019,7 @@ the main run:$W/dest/screen.txt
 a preflight:$W/pre/screen.txt
 a preflight with -m -F:$W/pre/mem.txt
 the user 65534 without CAP_SYS_RAWIO:$CAPDIR/part.txt
-the run on LVM on LUKS:$W/lvm/c/screen.txt
+the run on LVM on LUKS:$W/screen-lvm.txt
 the run on LUKS2 with integrity:$W/int/screen.txt
 the run on a volume in re-encryption:$W/re/keyring/screen.txt
 SCREENS

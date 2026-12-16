@@ -9,7 +9,8 @@
 # workstation. With -k the guest stays, for work by hand.
 #
 # Without IMAGE, NAME is a name of tests/compat-images.txt. The image of that line is fetched
-# from the distribution's site into WORKDIR/images/ unless it is there, and it is used only when
+# from the distribution's site into WORKDIR/images/ unless it is there, or from a mirror that
+# the site lists for it where the site's own answer cannot be fetched, and it is used only when
 # its SHA-256 or SHA-512 equals the value of the line. With IMAGE, that file is taken: an x86-64
 # cloud image (qcow2 or raw) which the caller has checked against its published checksum.
 # The image is only read: the guest runs on a copy, WORKDIR/guest/NAME/disk.qcow2, grown to
@@ -75,9 +76,19 @@ else
     IMG=$W/images/${URL##*/}
     if [ ! -f "$IMG" ]; then
         command -v curl >/dev/null || die "curl is not installed"
-        echo "fetching $URL"
         # a transfer that the server ends in the middle is begun again as well (curl 7.71 and later)
-        curl -s -S -L --fail --retry 3 --retry-all-errors -o "$IMG.part" "$URL" || { rm -f "$IMG.part"; die "cannot fetch $URL (a build that the distribution has removed is replaced in compat-images.txt)"; }
+        fetch() { echo "fetching $1"; curl -s -S -L --fail --connect-timeout 30 --retry 3 --retry-all-errors -o "$IMG.part" "$1"; }
+        if ! fetch "$URL"; then
+            # A site that sends a request on to a mirror publishes the mirrors of a file as a
+            # metalink (RFC 5854), at the address of the file with .meta4 behind it. Where the
+            # mirror that the site chose does not answer, the others are asked in the order
+            # of that list. Whatever address gives the file, it is used only with the pinned value.
+            got=0
+            while read -r mirror; do
+                fetch "$mirror" && { got=1; break; }
+            done < <(curl -s -L --fail --connect-timeout 30 "$URL.meta4" 2>/dev/null | sed -n 's/^ *<url [^>]*>\(https:[^<]*\)<\/url> *$/\1/p')
+            [ "$got" = 1 ] || { rm -f "$IMG.part"; die "cannot fetch $URL (a build that the distribution has removed is replaced in compat-images.txt)"; }
+        fi
         mv "$IMG.part" "$IMG"
     fi
     GOT=$("$HASH" < "$IMG"); GOT=${GOT%% *}

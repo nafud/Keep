@@ -35,7 +35,7 @@ badges, as the README of Kiln has them.
 | `vkverify.py` | lab | Verifier. Proves which scanner candidates are the volume key of a LUKS1 or LUKS2 header, also in the disk file of a virtual machine and in an EnCase image |
 | `tests/make-schedule-fixture.py` | test | Writes a memory image with the schedules of known keys and five traps, as raw, ELF, LiME or compressed AVML, the two schedules of a key laid out as a driver of x86-64 or of arm64 keeps them |
 | `tests/compat-check.sh` | test, throwaway guest only | Checks `keep` on real device-mapper against the `cryptsetup` and the `dmsetup` of that system: containers and mappings of known keys, the null cipher, LVM on LUKS, LUKS2 with integrity, a volume in re-encryption, the destination by default, on FAT and without room, a run that is asked to end, and the memory images against the image of AVML |
-| `tests/compat-guest.sh` | test, workstation and pipeline | Boots a distribution's cloud image as a throwaway guest in QEMU, copies the programs into it, runs `compat-check.sh` there and prints its output |
+| `tests/compat-guest.sh` | test, workstation and pipeline | Fetches a distribution's cloud image, from its site or from a mirror that the site lists, boots it as a throwaway guest in QEMU, copies the programs into it, runs `compat-check.sh` there and prints its output |
 | `tests/compat-images.txt` | test | The cloud images for `compat-guest.sh`: a name, the address of one dated build and its published SHA-256 or SHA-512 |
 | `tests/get-avml.sh` | test, workstation and pipeline | Fetches the release binary of AVML 0.21.0 for the checks, for x86-64 or for arm64 by the machine it runs on, and refuses it unless it has the SHA-256 that the script pins. AVML is no part of Keep: the checks hold the images of `keep` against it |
 | `tests/selftest.sh` | test, workstation and pipeline | Runs the checks of the scanner and of the verifier, which need neither root nor device-mapper, and the static checks of every script, and ends with `RESULT: PASS` or `RESULT: FAIL` |
@@ -2002,7 +2002,13 @@ from each the disk byte for byte and prove both keys.
   when a file changes that the check depends on, and by hand. Each job states the kernel and the
   cryptsetup of its guest. An image is a dated build, pinned like any download (rule 6). Where
   a distribution removes the build, the job fails at the download, and the newer build and its
-  published value are entered in the list.
+  published value are entered in the list. The site of openSUSE sends a request on to a
+  mirror, and in two runs in a row it sent the runner to one that did not answer. Where the
+  fetch from the site fails, `compat-guest.sh` now reads the list of mirrors that the site
+  publishes for the file (a metalink, RFC 5854, at the address of the file with `.meta4`)
+  and asks them in its order. Tried against a server on the same machine, with a first
+  mirror that does not answer: the file came from the second and had the pinned value. The
+  pin decides which file is used, whatever address gave it.
 - `release.yml` publishes a release. It is started by hand from `main` and takes no input:
   the version is the one that the program names, and the tag is `v` and that version. It
   ends without a release where `checks.yml` has not ended with success for the commit, where

@@ -9,10 +9,11 @@ sha256sum -c keep.sha256
 chmod +x keep
 ```
 
-`sha256sum` must answer `keep: OK`. This is the file for x86-64. For an arm64 machine, fetch `keep-arm64` and `keep-arm64.sha256` from the same place and check them in the same way. The SHA-256 of `keep` in [release 2.1](https://github.com/nafud/Keep/releases/tag/v2.1) is shown below.
+`sha256sum` must answer `keep: OK`. This is the file for x86-64. For an arm64 machine, fetch `keep-arm64` and `keep-arm64.sha256` from the same place and check them in the same way. The SHA-256 of both files in [release 2.1](https://github.com/nafud/Keep/releases/tag/v2.1) is shown below.
 
 ```text
-5cc732729ca0b1ca1a68a343231ef112b564bf19fb35005d679a070dc40f9167
+86dcdd672fb0a231dbcf386c5151cf1217de0602add7a2c4c020889d9161344a  keep
+dafac5df1adf880a6126285292b45d0876d1f0e2e862261236d15c6e7f124c3f  keep-arm64
 ```
 
 The checksum file comes from the same place as the binary, so it only shows that the download is complete. To rely on the source alone, build the file yourself.
@@ -31,7 +32,7 @@ make
 keep 2.1 (2026-12)
 ```
 
-On Ubuntu 24.04 with gcc 13.3.0 and musl 1.2.4, the build produces the released file byte for byte. Other toolchains were not compared. The checks of the program are run by `tests/unit-check.sh`, which needs Python 3 and `cryptsetup` and ends with `RESULT: PASS`.
+On Ubuntu 24.04 with gcc 13.3.0 and musl 1.2.4, the build produces the released file byte for byte, on x86-64 and on arm64. Other toolchains were not compared. The checks of the program are run by `tests/unit-check.sh`, which needs Python 3 and `cryptsetup` and ends with `RESULT: PASS`.
 
 ## On scene { #scene }
 
