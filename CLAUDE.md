@@ -2159,6 +2159,20 @@ from each the disk byte for byte and prove both keys.
   two buttons, was fetched from GitHub Pages on the same day, with its stylesheet: it had
   both buttons with the addresses of `keep` and `keep-arm64` of the release, and each
   address answered with a file of the size above. The three other pages were not fetched.
+- The file for x86-64 of release 2.1 was published as `keep` and has the name `keep-x86-64`
+  from 2026-12-16 on. The author gave it that name on the page of the release: it is the
+  file that the pipeline built, under another name. `keep.sha256` was removed, and
+  `keep-x86-64.sha256`, which the author wrote with the SHA-256 above and the new name, was
+  added in its place. The text of the release names the two files so. The tag and the
+  three other files are as they were. The pages of commit `def2da0` name the new address,
+  and they were published before the file had its name, so the button for x86-64 led
+  nowhere in between. Then the two files were fetched as the installation page says:
+  `sha256sum -c` accepted `keep-x86-64`, it was byte for byte the file that was published
+  as `keep`, and under the name `keep` it named its version and refused a wrong option with
+  status 2. The home page and the installation page were fetched from GitHub Pages and
+  name `keep-x86-64` and `keep-x86-64.sha256` of the release. The addresses of `keep` and
+  `keep.sha256` of release 2.1 answer no longer. `keep-arm64` was fetched again and
+  accepted by its checksum file, and `musl-copyright.txt` was the file of before.
 - Keep is under the MIT licence, the file `LICENSE`, from 2026-11-28 on. The tag `v2.0` is
   older than that file, and the notes of release 2.0 state the terms of musl and none for
   Keep: `release.yml` does not name the licence of Keep in the notes it writes. The release
