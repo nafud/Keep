@@ -15,11 +15,12 @@
 #     check that the build gives one file. This is asked of both files: the one for x86-64,
 #     and the one for arm64, which the job arm64 builds on a runner of that architecture.
 #
-# A release has five files: keep, the program for x86-64, and keep-arm64, the same program
-# for arm64, each with its .sha256 for sha256sum -c, and musl-copyright.txt, the copyright
-# notices of musl. musl is linked into both, and its licence asks that they go with a copy.
-# The file for arm64 that is published is the artifact of the checks, which the job arm64
-# has compared with its own build.
+# A release has five files: keep-x86-64, the program for x86-64, and keep-arm64, the same
+# program for arm64, each with its .sha256 for sha256sum -c, and musl-copyright.txt, the
+# copyright notices of musl. musl is linked into both, and its licence asks that they go with
+# a copy. make names the program keep on either machine, and a release names each file by its
+# architecture. The file for arm64 that is published is the artifact of the checks, which the
+# job arm64 has compared with its own build.
 #
 # The tag is made by the release, at the commit of the run. Actions are pinned by commit, and
 # .github/dependabot.yml proposes their updates.
@@ -122,9 +123,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CHECKS_RUN: ${{ steps.checks.outputs.run }}
         run: |
-          gh run download "$CHECKS_RUN" --repo "$GITHUB_REPOSITORY" --name keep --dir "$RUNNER_TEMP/checked"
-          cmp "$RUNNER_TEMP/checked/keep" keep
-          sha256sum keep | tee keep.sha256
+          gh run download "$CHECKS_RUN" --repo "$GITHUB_REPOSITORY" --name keep-x86-64 --dir "$RUNNER_TEMP/checked"
+          cmp "$RUNNER_TEMP/checked/keep-x86-64" keep
+          cp keep keep-x86-64
+          sha256sum keep-x86-64 | tee keep-x86-64.sha256
+          cmp keep-x86-64.sha256 "$RUNNER_TEMP/checked/keep-x86-64.sha256"
       # The job arm64 has built this file once more and found it the same, byte for byte.
       - name: The file for arm64, as the checks built it
         env:
@@ -152,17 +155,17 @@ jobs:
               echo
               echo '| File | |'
               echo '|---|---|'
-              echo '| `keep` | The program: one static file for Linux on x86-64 |'
-              echo '| `keep.sha256` | Its SHA-256, for `sha256sum -c keep.sha256` |'
+              echo '| `keep-x86-64` | The program: one static file for Linux on x86-64 |'
+              echo '| `keep-x86-64.sha256` | Its SHA-256, for `sha256sum -c keep-x86-64.sha256` |'
               echo '| `keep-arm64` | The same program for Linux on arm64 |'
               echo '| `keep-arm64.sha256` | Its SHA-256, for `sha256sum -c keep-arm64.sha256` |'
               echo '| `musl-copyright.txt` | The copyright notices of musl, the C library that is linked into the file |'
               echo
-              echo "SHA-256 of \`keep\`: \`$(cut -d ' ' -f 1 keep.sha256)\`"
+              echo "SHA-256 of \`keep-x86-64\`: \`$(cut -d ' ' -f 1 keep-x86-64.sha256)\`"
               echo
               echo "SHA-256 of \`keep-arm64\`: \`$(cut -d ' ' -f 1 keep-arm64.sha256)\`"
               echo
-              echo "\`keep\` is built on the runner image \`ubuntu-24.04\` with \`$(musl-gcc --version | head -n 1)\` and"
+              echo "\`keep-x86-64\` is built on the runner image \`ubuntu-24.04\` with \`$(musl-gcc --version | head -n 1)\` and"
               echo "\`$(dpkg-query -W -f='musl-dev ${Version}' musl-dev)\`, and \`keep-arm64\` on \`ubuntu-24.04-arm\` with"
               echo "\`$ARM64_COMPILER\` and \`$ARM64_MUSL\`. Each file is, byte for byte, the one that"
               echo "[the checks of this commit]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$CHECKS_RUN)"
@@ -173,4 +176,4 @@ jobs:
           } > notes.md
           cat notes.md
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title "Keep $VERSION" --notes-file notes.md keep keep.sha256 keep-arm64 keep-arm64.sha256 musl-copyright.txt
+              --title "Keep $VERSION" --notes-file notes.md keep-x86-64 keep-x86-64.sha256 keep-arm64 keep-arm64.sha256 musl-copyright.txt

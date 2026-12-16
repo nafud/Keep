@@ -210,7 +210,7 @@ elif what == "version":
                 bad.append("%s names %s for its frame, not %s: extra.keep_version of zensical.toml" % (name or "index", named, version))
         offered = re.findall(r'href="(https://github\.com/nafud/Keep/releases/download/[^"]*)"[^>]*>keep ([^<]*)<', home)
         release = "https://github.com/nafud/Keep/releases/download/v%s/" % version
-        if offered != [(release + "keep", version + " for x86-64"), (release + "keep-arm64", version + " for arm64")]:
+        if offered != [(release + "keep-x86-64", version + " for x86-64"), (release + "keep-arm64", version + " for arm64")]:
             bad.append("the home page offers %s, not keep %s of the release v%s for x86-64 and for arm64" % (offered, version, version))
         for name, text in pages.items():
             for other in set(re.findall(r"\b\d+\.\d+-(?:pre|rc)\d+\b", text or "")) - {version}:

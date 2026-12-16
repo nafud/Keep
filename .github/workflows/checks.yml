@@ -9,14 +9,14 @@
 #   pages      tests/pages-check.sh: the pages of Keep build with Zensical from the packages that
 #              requirements.txt pins, and what is built loads nothing from another host
 #   build      make: keep builds static against musl with the warnings as errors. The file
-#              and its SHA-256 are kept as an artifact
+#              and its SHA-256 are kept as an artifact, under the name of a release
 #   compat     tests/compat-check.sh as root on three runner images: keep on real
 #              device-mapper, a real /proc/kcore and real mounts, held against the cryptsetup
 #              and the dmsetup of the runner, with memory images that are held against the
 #              image of AVML, which is in LiME format on two runners and compressed on one
 #
 # selftest, build and compat run on x86-64 and on arm64, the runner image ubuntu-24.04-arm. The
-# file of arm64 is kept as the artifact keep-arm64.
+# file of x86-64 is kept as the artifact keep-x86-64 and that of arm64 as keep-arm64.
 #
 # A green compat job is a statement about the kernel and the cryptsetup of that runner image and
 # about nothing else. Its first step prints both.
@@ -166,7 +166,7 @@ jobs:
       matrix:
         include:
           - os: ubuntu-24.04
-            file: keep          # x86-64
+            file: keep-x86-64
           - os: ubuntu-24.04-arm
             file: keep-arm64
     runs-on: ${{ matrix.os }}
@@ -188,12 +188,13 @@ jobs:
           ./keep -V
           ./keep -h > /dev/null
           rc=0; ./keep -Z 2> /dev/null || rc=$?; [ "$rc" = 2 ]
-          [ "$FILE" = keep ] || cp keep "$FILE"
+          cp keep "$FILE"
           sha256sum "$FILE" | tee "$FILE.sha256"
         env:
           FILE: ${{ matrix.file }}
-      # The program as this commit builds it, with its SHA-256. release.yml publishes a file
-      # only where it is this one byte for byte.
+      # The program as this commit builds it, under the name that a release gives the file of
+      # this architecture, with its SHA-256. release.yml publishes a file only where it is this
+      # one byte for byte.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.file }}

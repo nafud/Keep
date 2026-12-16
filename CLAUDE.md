@@ -2041,7 +2041,8 @@ from each the disk byte for byte and prove both keys.
   `pages` installs Zensical by the hashes of `requirements.txt` and runs `tests/pages-check.sh`.
   `build` builds `keep` with `make` on both of those images, looks that the file is static,
   names its version and refuses a wrong option with status 2, and keeps the file with its
-  SHA-256 as an artifact: `keep` for x86-64 and `keep-arm64`.
+  SHA-256 as an artifact, under the name that a release gives the file of that architecture:
+  `keep-x86-64` and `keep-arm64`. Up to 2026-12-16 the artifact of x86-64 was named `keep`.
   `compat` builds `keep`, also with the sanitizers, and runs `tests/compat-check.sh` with
   memory images as root on the runner images `ubuntu-24.04`, `ubuntu-22.04` and
   `ubuntu-24.04-arm`, which offer device-mapper, loop devices, FAT and a readable
@@ -2120,10 +2121,14 @@ from each the disk byte for byte and prove both keys.
   a file that it builds is not byte for byte the file that the job `build` of those checks
   built from the same commit. From 2.1 on this is asked of two files: its job `arm64` builds
   the program on `ubuntu-24.04-arm` and compares it with the artifact `keep-arm64`, and the
-  job `release` after it does the same for x86-64 and publishes. A release has `keep`,
-  `keep.sha256`, `keep-arm64`, `keep-arm64.sha256` and `musl-copyright.txt`, and its text
-  names the commit, both SHA-256, and the compiler and the musl of both builds. Release 2.0
-  had the first two and the last. The tag is made by
+  job `release` after it does the same for x86-64 and publishes. A release has
+  `keep-x86-64`, `keep-x86-64.sha256`, `keep-arm64`, `keep-arm64.sha256` and
+  `musl-copyright.txt`, and its text names the commit, both SHA-256, and the compiler and
+  the musl of both builds. `make` names the program `keep` on either machine, and a release
+  names each file by its architecture: the installation page has the reader name the file
+  `keep` once it is checked. Release 2.0 had `keep`, `keep.sha256` and
+  `musl-copyright.txt`, and the file for x86-64 was named `keep` in a release up to
+  2026-12-16. The tag is made by
   the release at that commit. `distros.yml` is no condition of the run, because it does not
   run for every commit: who releases reads its last run.
 - The artifact of `build` is the record of what a commit builds, kept for 30 days. A release
@@ -2171,7 +2176,7 @@ from each the disk byte for byte and prove both keys.
 - The pages describe `keep` in the version of `KEEP_VERSION`, which
   `pages-check.sh` compares with what the built pages name and `selftest.sh` with their
   sources: the screen on the installation page, the version on the frame of every page,
-  and the addresses of the two files that the home page offers, `keep` and `keep-arm64` of
+  and the addresses of the two files that the home page offers, `keep-x86-64` and `keep-arm64` of
   the release `v` and that version. The checks compare texts and fetch nothing: for a
   version that has no release, as one with a suffix, the addresses they ask for lead
   nowhere, and the home page is then to be given something else to offer. A sentence on the pages follows rule 8
@@ -2247,12 +2252,12 @@ from each the disk byte for byte and prove both keys.
   - `index.md`, the home page: the word Keep, drawn in characters by `ascii-logo.js` from a
     blackletter typeface whose three glyphs are embedded in that script, one sentence on
     what Keep is, two buttons that fetch the program from the release of the version,
-    `keep` for x86-64 and `keep-arm64` for arm64, and the name of the author. The buttons
+    `keep-x86-64` and `keep-arm64`, and the name of the author. The buttons
     are of one width and stand beside each other, and below each other on a screen of 520
     pixels or less. Up to 2026-12-16 the page had one button, for x86-64. How to check a
     file stands on the installation page.
-  - `installation.md`: the released file and how to check it, with the file for arm64
-    named beside it, the build as the other way
+  - `installation.md`: the released file and how to check it and name it `keep`, with the
+    file for arm64 named beside it, the build as the other way
     to the same file, with a clone of the tag of the release, and the way to the scene with
     what follows from the choice of the destination. It is kept short: what the program is
     made of, how a release is published and the tool of the lab stand on the other pages.

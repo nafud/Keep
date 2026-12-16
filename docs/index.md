@@ -7,7 +7,7 @@ title: Home
 dm-crypt volume key triage for live Linux forensics.
 {: .home-lead }
 
-[keep 2.1 for x86-64](https://github.com/nafud/Keep/releases/download/v2.1/keep){: .home-download }
+[keep 2.1 for x86-64](https://github.com/nafud/Keep/releases/download/v2.1/keep-x86-64){: .home-download }
 [keep 2.1 for arm64](https://github.com/nafud/Keep/releases/download/v2.1/keep-arm64){: .home-download }
 {: .home-get }
 

@@ -3,16 +3,17 @@
 ## Download { #release }
 
 ```bash
-wget https://github.com/nafud/Keep/releases/download/v2.1/keep
-wget https://github.com/nafud/Keep/releases/download/v2.1/keep.sha256
-sha256sum -c keep.sha256
+wget https://github.com/nafud/Keep/releases/download/v2.1/keep-x86-64
+wget https://github.com/nafud/Keep/releases/download/v2.1/keep-x86-64.sha256
+sha256sum -c keep-x86-64.sha256
+mv keep-x86-64 keep
 chmod +x keep
 ```
 
-`sha256sum` must answer `keep: OK`. This is the file for x86-64. For an arm64 machine, fetch `keep-arm64` and `keep-arm64.sha256` from the same place and check them in the same way. The SHA-256 of both files in [release 2.1](https://github.com/nafud/Keep/releases/tag/v2.1) is shown below.
+`sha256sum` must answer `keep-x86-64: OK`. The checked file is then named `keep`, which is what these pages call the program. This is the file for x86-64. For an arm64 machine, fetch `keep-arm64` and `keep-arm64.sha256` from the same place and go on in the same way. The SHA-256 of both files in [release 2.1](https://github.com/nafud/Keep/releases/tag/v2.1) is shown below.
 
 ```text
-86dcdd672fb0a231dbcf386c5151cf1217de0602add7a2c4c020889d9161344a  keep
+86dcdd672fb0a231dbcf386c5151cf1217de0602add7a2c4c020889d9161344a  keep-x86-64
 dafac5df1adf880a6126285292b45d0876d1f0e2e862261236d15c6e7f124c3f  keep-arm64
 ```
 
