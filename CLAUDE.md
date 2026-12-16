@@ -2150,7 +2150,10 @@ from each the disk byte for byte and prove both keys.
   refused a wrong option with status 2, and `musl-copyright.txt` was the `copyright` file
   of `musl-dev` 1.2.4-2. The file for arm64 was fetched and its SHA-256 compared: it was
   started on no machine outside the pipeline. The pages of that commit were published by
-  `pages.yml` and were not fetched from where the release was checked.
+  `pages.yml` and were not fetched then. The home page of commit `d7012f5`, the first with
+  two buttons, was fetched from GitHub Pages on the same day, with its stylesheet: it had
+  both buttons with the addresses of `keep` and `keep-arm64` of the release, and each
+  address answered with a file of the size above. The three other pages were not fetched.
 - Keep is under the MIT licence, the file `LICENSE`, from 2026-11-28 on. The tag `v2.0` is
   older than that file, and the notes of release 2.0 state the terms of musl and none for
   Keep: `release.yml` does not name the licence of Keep in the notes it writes. The release
@@ -2307,7 +2310,8 @@ from each the disk byte for byte and prove both keys.
   (pip-tools 7.7.0, with Python 3.13). The packages were installed from it with Python 3.12
   and 3.13.
 - Not checked or to know:
-  - The pages were looked at in Chromium alone, at widths from 390 to 1920 pixels.
+  - The pages were looked at in Chromium alone, at widths from 390 to 1920 pixels, and the
+    home page with its two buttons from 330 pixels on.
   - Of the references, the addresses on ecma-international.org, no-color.org and
     musl.libc.org could not be fetched from where the pages were written, and the files of
     the kernel are named by their release and path on GitHub and were not fetched there. The
