@@ -76,7 +76,8 @@
 
 #define BLOCK (16u << 20)       /* read and handed to the formats at once. The block of AVML */
 #define PIECE (1u << 20)        /* asked of the source at once */
-#define PAGE  4096u
+#define PAGE  4096u             /* the smallest page of Linux. Of a larger page that cannot be read,
+                                   each part of this size fails by itself */
 #define ALIGN DIRECT_BLOCK      /* of a direct write: its place in the file, its length, its memory */
 #define CHUNK (1u << 20)        /* written to a file at once, a multiple of ALIGN */
 #define NO_ADDRESS (~(uint64_t)0)       /* p_paddr of a segment that is not physical memory */

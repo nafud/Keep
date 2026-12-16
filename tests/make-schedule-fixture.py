@@ -1,13 +1,25 @@
 #!/usr/bin/env python3
 """make-schedule-fixture.py: a test image with the key schedules of known XTS keys.
 
-    python3 -I make-schedule-fixture.py [--format raw|elf|lime|avml] [--size MIB] OUT KEYFILE...
+    python3 -I make-schedule-fixture.py [--format raw|elf|lime|avml] [--layout x86|arm64|arm64-bs]
+                                        [--size MIB] OUT KEYFILE...
 
 Each KEYFILE holds one XTS volume key, 64 bytes (two AES-256 keys) or 32 bytes (two AES-128
 keys), as "cryptsetup luksDump --dump-volume-key --volume-key-file" writes it. Each key is laid
-into random filler the way the kernel holds it (struct aesni_xts_ctx, kernel 7.0,
-arch/x86/crypto/aesni-intel_glue.c): the schedule of the second half of the key (the tweak key)
-first, and the schedule of the first half (the data key) 496 bytes after it.
+into random filler the way a driver of the kernel holds it, by --layout (Linux 7.0):
+
+    x86        struct aesni_xts_ctx of arch/x86/crypto/aesni-intel_glue.c: the context of the
+               second half of the key (the tweak key) first, and that of the first half (the
+               data key) 496 bytes after it.
+    arm64      struct crypto_aes_xts_ctx of arch/arm64/crypto/aes-glue.c: the context of the
+               data key first, and that of the tweak key 488 bytes after it.
+    arm64-bs   struct aesbs_xts_ctx of arch/arm64/crypto/aes-neonbs-glue.c: 1712 bytes with
+               the data key in the form of the bit-sliced code, which is no schedule and is
+               random bytes here, then the schedule of the tweak key, 240 bytes, then the
+               context of the data key.
+
+A context is struct crypto_aes_ctx, 484 bytes: the schedule in 240 bytes, the schedule for
+decryption in 240 bytes, which is left as zeros here, and the length of the key.
 
 The image also holds five traps for the scanner: one schedule at an odd address, one across
 the scanner's 1 MiB read boundary, one across the border of the two ranges of the elf, lime and
@@ -29,7 +41,6 @@ import os
 import struct
 import sys
 
-CTX = 496           # sizeof(struct crypto_aes_ctx) is 484, aligned to 16
 BASE = 0x100000000  # physical address of the first byte in the elf and lime formats
 
 
@@ -75,7 +86,18 @@ def expand(key):
 
 def aes_ctx(key):
     """struct crypto_aes_ctx: key_enc[240], key_dec[240] (left as zeros), key_length."""
-    return expand(key).ljust(240, b"\0") + bytes(240) + struct.pack("<I", len(key)) + bytes(12)
+    return expand(key).ljust(240, b"\0") + bytes(240) + struct.pack("<I", len(key))
+
+
+def xts_ctx(layout, data, tweak):
+    """The structure of a driver with both keys: its bytes, and the offsets of the schedule of
+    the data key and of that of the tweak key in them."""
+    if layout == "x86":
+        return aes_ctx(tweak).ljust(496, b"\0") + aes_ctx(data).ljust(496, b"\0"), 496, 0
+    if layout == "arm64":
+        return aes_ctx(data).ljust(488, b"\0") + aes_ctx(tweak).ljust(488, b"\0"), 0, 488
+    sliced = os.urandom(13 * 128 + 32) + struct.pack("<i", len(data) // 4 + 6)
+    return (sliced.ljust(1712, b"\0") + expand(tweak).ljust(240, b"\0") + aes_ctx(data)).ljust(2448, b"\0"), 1952, 1712
 
 
 def crc32c_table():
@@ -165,6 +187,7 @@ def snappy_frames(data):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--format", choices=("raw", "elf", "lime", "avml"), default="raw")
+    ap.add_argument("--layout", choices=("x86", "arm64", "arm64-bs"), default="x86")
     ap.add_argument("--size", type=int, default=4, help="size in MiB (default 4)")
     ap.add_argument("out")
     ap.add_argument("keyfile", nargs="+")
@@ -185,9 +208,10 @@ def main():
             sys.exit(f"{path}: {len(vk)} bytes, expected an XTS key of 32 or 64 bytes")
         half = len(vk) // 2
         data, tweak = vk[:half], vk[half:]
-        img[off:off + 2 * CTX] = aes_ctx(tweak) + aes_ctx(data)
-        print(f"{os.path.basename(path)}: 2 x AES-{half * 8}, tweak schedule at 0x{where(off):x}, "
-              f"data schedule at 0x{where(off + CTX):x}, "
+        ctx, data_at, tweak_at = xts_ctx(a.layout, data, tweak)
+        img[off:off + len(ctx)] = ctx
+        print(f"{os.path.basename(path)}: 2 x AES-{half * 8}, tweak schedule at 0x{where(off + tweak_at):x}, "
+              f"data schedule at 0x{where(off + data_at):x}, "
               f"sha256 of the volume key {hashlib.sha256(vk).hexdigest()}")
         off += 0x4000
 

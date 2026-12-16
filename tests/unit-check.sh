@@ -2068,6 +2068,54 @@ sys.exit(0 if first > c["keys"] and left == want and total == first + left else 
     [ "$rc" = 1 ] && grep -q 'no-such-file is not a file or a device that can be read$' "$T/dp5.txt" || { echo "a file that does not exist: status $rc"; r=1; }
     return $r
 }
+# ---- pairs ---------------------------------------------------------------------------------------
+# The two schedules of an XTS key lie at a distance that the structure of a driver fixes
+# (src/xts.c). The fixture lays the keys of two headers as each of the three structures has
+# them, struct aesni_xts_ctx of x86-64 and struct crypto_aes_xts_ctx and struct aesbs_xts_ctx of
+# arm64, and says where each schedule lies. The pairs that the program finds must be those and
+# no other. Searched as a dump, each image must give the key of each header at the first
+# attempt that takes its length, as a pair in place with the two addresses of the fixture, and
+# vkverify.py must find the pair in place on the same list.
+for l in x86 arm64 arm64-bs; do
+    python3 -I tests/make-schedule-fixture.py --layout "$l" --format lime --size 8 "$T/pair-$l.lime" "$T/k64" "$T/k32" |
+        sed -n 's/^.*: 2 x \(AES-[0-9]*\), tweak schedule at \(0x[0-9a-f]*\), data schedule at \(0x[0-9a-f]*\),.*$/\1 tweak \2 data \3/p' > "$T/pair-$l.want"
+done
+pairs_found() {
+    local u=$1 l r=0
+    for l in x86 arm64 arm64-bs; do
+        [ "$(wc -l < "$T/pair-$l.want")" = 2 ] && [ "$("$u" pairs "$T/pair-$l.lime")" = "$(cat "$T/pair-$l.want")" ] ||
+            { echo "$l: the pairs are not those that the fixture laid:"; "$u" pairs "$T/pair-$l.lime"; cat "$T/pair-$l.want"; r=1; }
+    done
+    return $r
+}
+pairs_proven() {
+    local k=$R/$1 l d rc r=0 n key at
+    for l in x86 arm64 arm64-bs; do
+        rm -rf "$T/pp"; mkdir "$T/pp"
+        ( cd "$T" && "$k" -s "pair-$l.lime" -d pp l2.img l2k256.img > "$T/pp.txt" 2>&1 ); rc=$?
+        d=$(ls -d "$T"/pp/scan_* 2> /dev/null | head -n 1)
+        [ "$rc" = 0 ] || { echo "$l: status $rc"; cat "$T/pp.txt"; r=1; continue; }
+        while read -r n key at; do
+            cmp -s "$d/keys/$n.vk" "$T/$key" || { echo "$l: the key of $n is not proven"; r=1; }
+            sed -n "/^$n\$/,/^  verdict /p" "$T/pp.txt" > "$T/pp-one.txt"
+            grep -q '^  proof        attempt 1, a pair of schedules in place$' "$T/pp-one.txt" &&
+                grep -q "^  schedules    $(sed -n "${at}s/^AES-[0-9]* tweak \(.*\) data \(.*\)\$/tweak at \1, data at \2/p" "$T/pair-$l.want")\$" "$T/pp-one.txt" ||
+                { echo "$l: $n is not proven at its first attempt by the pair at the addresses of the fixture:"; cat "$T/pp-one.txt"; r=1; }
+        done <<'END'
+l2.img k64 1
+l2k256.img k32 2
+END
+        ! grep -q 'memory-pair' "$T/pp.txt" || { echo "$l: a pair that a header proves is named as one that none proves"; r=1; }
+        ( cd "$T" && python3 -I "$R/vkverify.py" "$d/keys/candidates.txt" l2.img l2k256.img --json "$T/pp-lab.json" > "$T/pp-lab.txt" 2>&1 ) ||
+            { echo "$l: vkverify.py does not prove both keys"; cat "$T/pp-lab.txt"; r=1; }
+        [ "$(grep -c '"adjacent_places": 1' "$T/pp-lab.json")" = 2 ] && [ "$(grep -c '^  PROVEN at attempt 1 ' "$T/pp-lab.txt")" = 2 ] ||
+            { echo "$l: vkverify.py does not find each pair in place and try it first"; cat "$T/pp-lab.txt"; r=1; }
+    done
+    return $r
+}
+for u in "${UNITS[@]}"; do
+    check "pairs: ${u##*/} finds the two schedules of an XTS key as the drivers of x86-64 and of arm64 keep them, and no other pair" pairs_found "$u"
+done
 # ---- screen --------------------------------------------------------------------------------------
 # What a run prints, with the files that the checks of the search have made: dump.lime with the
 # schedules of the key of l2.img and not of that of ot.img, and fx.lime with a pair of
@@ -2199,6 +2247,9 @@ EOF
 if [ -x keep ] && [ -x keep-san ]; then
     for k in keep keep-san; do
         check "dump: $k proves the keys of an image against header files, a disk image and what the image itself holds of a header, as vkverify.py does, and names what it cannot prove" dump_proof "$k"
+    done
+    for k in keep keep-san; do
+        check "pairs: $k proves a key at its first attempt from each layout of its two schedules, as vkverify.py does" pairs_proven "$k"
     done
     for k in keep keep-san; do
         check "screen: $k gives colour and a line that is written over to a terminal alone, and lines of at most 80 columns that triage.txt holds as they are" screen_look "$k"

@@ -33,6 +33,7 @@
 #include "sys.h"
 #include "util.h"
 #include "volume.h"
+#include "xts.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -48,8 +49,6 @@
 #include <sys/utsname.h>
 #include <time.h>
 #include <unistd.h>
-
-#define XTS_DISTANCE 496        /* data schedule minus tweak schedule, struct aesni_xts_ctx */
 
 static const char V_PROVEN[] = "captured and proven", V_IN_USE[] = "captured, in use",
                   V_NOT_PROVEN[] = "captured, not proven", V_MEMORY[] = "needs a memory read",
@@ -346,35 +345,37 @@ static void memory_route(struct run *r, struct key_result *k, const struct luks_
     const char *hash = NULL;
     uint8_t key[64];
     unsigned bits = xts ? k->bits / 2 : k->bits, tried = 0;
-    int n, i, j, nk = bits == 128 ? 4 : bits == 256 ? 8 : 0, count = 0, proven = 0, uncomputed = 0, cut = 0;
+    int n, i, nk = bits == 128 ? 4 : bits == 256 ? 8 : 0, count = 0, proven = 0, uncomputed = 0, cut = 0;
+    size_t ways = xts ? xts_ndistances : 1, at;
 
     hits = keyscan_hits(&n);
     for (i = 0; i < n; i++)
         count += hits[i].nk == nk;
     run_field(r, "candidates", "%d schedules of AES-%u", count, bits);
-    for (i = 0; i < n && tried < r->budget && !proven && !uncomputed; i++) {
+    for (at = 0; at < (size_t)n * ways && tried < r->budget && !proven && !uncomputed; at++) {
+        const struct keyscan_hit *hit = &hits[at / ways], *data = NULL;
         size_t len = (size_t)nk * 4;
         int result;
 
-        if (hits[i].nk != nk)
+        if (hit->nk != nk)
             continue;
         if (run_interrupted) {
             cut = 1;
             break;
         }
         if (xts) {
-            /* The volume key is the data key and then the tweak key. The kernel keeps the tweak
-               schedule first and the data schedule 496 bytes after it, so for a tweak schedule
-               at P the data schedule at P + 496 is taken. */
-            for (j = 0; j < n && !(hits[j].nk == nk && hits[j].phys == hits[i].phys + XTS_DISTANCE); j++)
-                ;
-            if (j == n)
+            /* The volume key is the data key and then the tweak key, and a driver of the kernel
+               keeps the two schedules at a distance that its structure fixes (xts.c). So each
+               schedule is taken as that of a tweak key, with the schedule that lies at one of
+               those distances as that of the data key. */
+            if ((i = xts_data(hits, n, (int)(at / ways), at % ways)) < 0)
                 continue;
-            memcpy(key, hits[j].key, len);
-            memcpy(key + len, hits[i].key, len);
+            data = &hits[i];
+            memcpy(key, data->key, len);
+            memcpy(key + len, hit->key, len);
             len *= 2;
         } else {
-            memcpy(key, hits[i].key, len);
+            memcpy(key, hit->key, len);
         }
         tried++;
         if ((result = luks_proves(h, key, len, *taken | others, &hash)) < 0) {
@@ -386,11 +387,11 @@ static void memory_route(struct run *r, struct key_result *k, const struct luks_
                 run_mark(r, "key file", RUN_NOT, "FAILED", "the key could not be written to the destination");
                 settle(k, V_MEMORY, NULL, "the write of the key to the destination failed");
             } else {
-                if (xts)
+                if (data)
                     run_field(r, "found", "tweak schedule at 0x%llx, data schedule at 0x%llx",
-                              (unsigned long long)hits[i].phys, (unsigned long long)hits[i].phys + XTS_DISTANCE);
+                              (unsigned long long)hit->phys, (unsigned long long)data->phys);
                 else
-                    run_field(r, "found", "its schedule at 0x%llx", (unsigned long long)hits[i].phys);
+                    run_field(r, "found", "its schedule at 0x%llx", (unsigned long long)hit->phys);
                 run_field(r, "key file", "keys/%s.vk, %zu bytes, sha256 %s", k->file, len, k->hash);
                 settle(k, V_PROVEN, R_MEMORY, "opens the header");
             }

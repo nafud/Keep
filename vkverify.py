@@ -52,9 +52,11 @@ number: NAME and NAME-2.
 
 The search returns single AES keys. With aes-xts the volume key is two AES keys, the data key
 followed by the tweak key, so every ordered pair of candidates of the right size is tested.
-The kernel keeps the two schedules in one structure, the tweak schedule first and the data
-schedule 496 bytes after it (struct aesni_xts_ctx), so pairs found at that distance are tried
-first. The distance only sets the order of the attempts. The digest alone decides.
+A driver of the kernel keeps the two schedules in one structure, at a distance that the
+structure fixes: on x86-64 the data schedule 496 bytes behind the tweak schedule (struct
+aesni_xts_ctx), on arm64 488 bytes before it (struct crypto_aes_xts_ctx) or 240 bytes behind it
+(struct aesbs_xts_ctx). Pairs found at one of these distances are tried first. The distance
+only sets the order of the attempts. The digest alone decides.
 
 --truth DIR   compare with the ground truth of the test rig: NAME.vk, plain.key and
               vc.tcryptdump.txt in DIR. This also covers plain and VeraCrypt volumes, which
@@ -85,7 +87,9 @@ import uuid
 import zlib
 
 VERSION = "1.6"
-XTS_DISTANCE = 496      # data schedule minus tweak schedule, struct aesni_xts_ctx
+# The address of the data schedule minus that of the tweak schedule, in struct aesni_xts_ctx of
+# x86-64 and in struct crypto_aes_xts_ctx and struct aesbs_xts_ctx of arm64 (src/xts.c).
+XTS_DISTANCES = (496, -488, 240)
 LINE = re.compile(r"^AES-(128|256) phys (0x[0-9a-f]+) virt (\S+) key ([0-9a-f]+)\s*$")
 SHOW = False
 
@@ -784,12 +788,17 @@ def proves(h, key):
     return hashlib.pbkdf2_hmac(h["hash"], key, h["salt"], h["iterations"], len(h["digest"])) == h["digest"]
 
 
+def in_place(data_at, tweak_at):
+    """The places (tweak, data) at which two schedules lie as the kernel keeps a pair."""
+    return sorted((t, d) for d in data_at for t in tweak_at if d - t in XTS_DISTANCES)
+
+
 def attempts(cand, key_size, cipher):
     """Return (count, keys): the number of keys to test for a header and a generator of them as
     (key, data half, tweak half). With xts these are ordered pairs of halves of one length,
     otherwise single keys first and then the pairs. key_size None stands for every size. The
-    pairs whose schedules lie XTS_DISTANCE apart come first, by address, then every other pair
-    and last a key with itself, which a random volume key never is."""
+    pairs whose schedules lie at one of XTS_DISTANCES come first, by address, then every other
+    pair and last a key with itself, which a random volume key never is."""
     singles = [] if "xts" in cipher else [k for k in cand if key_size in (None, len(k))]
     halves = [k for k in cand if key_size in (None, 2 * len(k))]
     count = len(singles) + sum(sum(len(k) == n for k in halves) ** 2 for n in {len(k) for k in halves})
@@ -800,10 +809,11 @@ def attempts(cand, key_size, cipher):
         at = {(len(k), p): k for k in halves for p in cand[k]}      # a schedule by size and address
         near = set()
         for (n, t), tweak in sorted(at.items()):
-            data = at.get((n, t + XTS_DISTANCE))
-            if data is not None and data != tweak and (data, tweak) not in near:
-                near.add((data, tweak))
-                yield data + tweak, data, tweak
+            for distance in XTS_DISTANCES:
+                data = at.get((n, t + distance))
+                if data is not None and data != tweak and (data, tweak) not in near:
+                    near.add((data, tweak))
+                    yield data + tweak, data, tweak
         for same in (False, True):
             for data in halves:
                 for tweak in halves:
@@ -932,16 +942,15 @@ def main():
             print(f"  PROVEN at attempt {n} after {time.time() - t0:.1f} s: "
                   f"the volume key is {name_of(key)}")
             if data is not None:
-                pairs = sorted((t, d) for d in cand[data] for t in cand[tweak] if d - t == XTS_DISTANCE)
+                pairs = in_place(cand[data], cand[tweak])
                 e["adjacent_places"] = len(pairs)
                 print(f"    data key   {name_of(data)}  {len(cand[data])} schedule(s) in memory")
                 print(f"    tweak key  {name_of(tweak)}  {len(cand[tweak])} schedule(s) in memory")
                 if pairs:
-                    print(f"    {len(pairs)} place(s) with the tweak schedule first and the data "
-                          f"schedule {XTS_DISTANCE} bytes after it: "
-                          + " ".join(f"0x{t:x}" for t, _ in pairs[:4]))
+                    print(f"    {len(pairs)} place(s) with the two schedules as the kernel keeps a pair, "
+                          "tweak schedule at: " + " ".join(f"0x{t:x}" for t, _ in pairs[:4]))
                 else:
-                    print(f"    no place with the two schedules {XTS_DISTANCE} bytes apart")
+                    print("    no place with the two schedules as the kernel keeps a pair")
             break
         else:
             print(f"  not proven: none of {n} candidate keys gives the digest "
@@ -962,10 +971,10 @@ def main():
             half = len(vk) // 2
             data, tweak = vk[:half], vk[half:]
             nd, nt = len(cand.get(data, [])), len(cand.get(tweak, []))
-            pairs = [1 for d in cand.get(data, []) for t in cand.get(tweak, []) if d - t == XTS_DISTANCE]
+            pairs = in_place(cand.get(data, []), cand.get(tweak, []))
             line = (f"  {name}: {len(vk) * 8} bits, sha256 {hashlib.sha256(vk).hexdigest()[:16]}, "
                     f"data key found {nd}x, tweak key found {nt}x, "
-                    f"{len(pairs)} place(s) {XTS_DISTANCE} bytes apart")
+                    f"{len(pairs)} place(s) as the kernel keeps a pair")
             if name in proven:
                 line += ", header proof " + ("EQUAL to the ground truth" if proven[name] == vk
                                              else "DIFFERENT from the ground truth")

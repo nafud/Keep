@@ -9,10 +9,13 @@
 #              requirements.txt pins, and what is built loads nothing from another host
 #   build      make: keep builds static against musl with the warnings as errors. The file
 #              and its SHA-256 are kept as an artifact
-#   compat     tests/compat-check.sh as root on two runner images: keep on real device-mapper,
-#              a real /proc/kcore and real mounts, held against the cryptsetup and the dmsetup
-#              of the runner, with memory images that are held against the image of AVML, which
-#              is in LiME format on one runner and compressed on the other
+#   compat     tests/compat-check.sh as root on three runner images: keep on real
+#              device-mapper, a real /proc/kcore and real mounts, held against the cryptsetup
+#              and the dmsetup of the runner, with memory images that are held against the
+#              image of AVML, which is in LiME format on two runners and compressed on one
+#
+# selftest, build and compat run on x86-64 and on arm64, the runner image ubuntu-24.04-arm. The
+# file of arm64 is kept as the artifact keep-arm64.
 #
 # A green compat job is a statement about the kernel and the cryptsetup of that runner image and
 # about nothing else. Its first step prints both.
@@ -34,7 +37,11 @@ concurrency:
 
 jobs:
   selftest:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -75,7 +82,15 @@ jobs:
         run: MKDOCS="$RUNNER_TEMP/pages/bin/mkdocs" tests/pages-check.sh
 
   build:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            file: keep          # x86-64
+          - os: ubuntu-24.04-arm
+            file: keep-arm64
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -95,15 +110,18 @@ jobs:
           ./keep -V
           ./keep -h > /dev/null
           rc=0; ./keep -Z 2> /dev/null || rc=$?; [ "$rc" = 2 ]
-          sha256sum keep | tee keep.sha256
+          [ "$FILE" = keep ] || cp keep "$FILE"
+          sha256sum "$FILE" | tee "$FILE.sha256"
+        env:
+          FILE: ${{ matrix.file }}
       # The program as this commit builds it, with its SHA-256. release.yml publishes a file
       # only where it is this one byte for byte.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: keep
+          name: ${{ matrix.file }}
           path: |
-            keep
-            keep.sha256
+            ${{ matrix.file }}
+            ${{ matrix.file }}.sha256
           if-no-files-found: error
           retention-days: 30
 
@@ -121,6 +139,9 @@ jobs:
           - os: ubuntu-22.04
             image: -m       # AVML: the memory image in LiME format
             formats: lime   # keep: the same format
+          - os: ubuntu-24.04-arm
+            image: -m
+            formats: lime avml
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     steps:

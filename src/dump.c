@@ -12,9 +12,8 @@
  * of a partition have theirs, and at every further sector, where the image of a whole disk has
  * those of its partitions. For each header the candidate keys are tried in this order, as
  * vkverify.py tries them: the pairs of two schedules that lie as the XTS code of the kernel
- * keeps the two keys of a volume (the tweak schedule first, the data schedule 496 bytes after
- * it, struct aesni_xts_ctx), then each key alone, then every other pair. The place only orders
- * the attempts. The digest decides.
+ * keeps the two keys of a volume (at one of the distances of xts.c), then each key alone, then
+ * every other pair. The place only orders the attempts. The digest decides.
  *
  * The first two kinds of attempt are as many as the dump has keys. The third is every pair of
  * two keys of one size, the square of their number, each with the iterations of the digest:
@@ -49,6 +48,7 @@
 #include "run.h"
 #include "triage.h"
 #include "util.h"
+#include "xts.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -60,7 +60,6 @@
 #include <time.h>
 #include <unistd.h>
 
-#define XTS_DISTANCE 496        /* data schedule minus tweak schedule, struct aesni_xts_ctx */
 #define SECTOR 512u
 #define CHUNK (8u << 20)        /* of a file, searched for headers at once */
 #define MAX_PAIRS 16            /* key files for pairs that no header proves */
@@ -78,7 +77,6 @@ struct proof {                          /* the key of one digest of a header */
     unsigned attempt;                   /* the attempt that gave it */
     int unwritten;                      /* a key gives the digest, and its file could not be written */
     int has_places;                     /* it is a pair that lies as the XTS code keeps it */
-    uint64_t tweak_at;
 };
 
 struct target {                         /* a LUKS header that was located, or a file without one */
@@ -101,7 +99,7 @@ struct target {                         /* a LUKS header that was located, or a 
 
 struct place {                          /* two schedules that lie as the XTS code keeps a pair */
     int data, tweak;                    /* which of the keys, as first counts them */
-    const struct keyscan_hit *at;       /* the tweak schedule */
+    uint64_t data_at, tweak_at;         /* the addresses of the two schedules */
 };
 
 struct keys {                           /* the schedules of the dump, and each key once */
@@ -143,42 +141,29 @@ static int distinct(struct keys *k)
     return 0;
 }
 
-/* The hit with the data schedule that lies behind this tweak schedule as the XTS code of the
-   kernel keeps the two, or -1. */
-static int data_behind(const struct keys *k, int tweak)
-{
-    int j;
-
-    for (j = 0; j < k->nhits; j++)
-        if (k->hits[j].nk == k->hits[tweak].nk && k->hits[j].phys == k->hits[tweak].phys + XTS_DISTANCE)
-            return j;
-    return -1;
-}
-
 /* The pairs of keys that lie in place. They are the same for every header. */
 static int places(struct keys *k)
 {
-    size_t nd = (size_t)k->nfirst, i, j;
+    size_t nd = (size_t)k->nfirst, w, i, j;
     int a, b;
 
     if (!nd)
         return 0;
-    if (!(k->in_place = calloc(nd, nd)) || !(k->places = malloc((size_t)k->nhits * sizeof *k->places)))
+    if (!(k->in_place = calloc(nd, nd)) || !(k->places = malloc((size_t)k->nhits * xts_ndistances * sizeof *k->places)))
         return -1;
-    for (a = 0; a < k->nhits; a++) {
-        if ((b = data_behind(k, a)) < 0)
-            continue;
-        for (i = 0; i < nd && !same_key(&k->hits[k->first[i]], &k->hits[b]); i++)
-            ;
-        for (j = 0; j < nd && !same_key(&k->hits[k->first[j]], &k->hits[a]); j++)
-            ;
-        if (k->in_place[i * nd + j])
-            continue;                           /* the same pair at another place */
-        k->in_place[i * nd + j] = 1;
-        k->places[k->nplaces].data = (int)i;
-        k->places[k->nplaces].tweak = (int)j;
-        k->places[k->nplaces++].at = &k->hits[a];
-    }
+    for (a = 0; a < k->nhits; a++)
+        for (w = 0; w < xts_ndistances; w++) {
+            if ((b = xts_data(k->hits, k->nhits, a, w)) < 0)
+                continue;
+            for (i = 0; i < nd && !same_key(&k->hits[k->first[i]], &k->hits[b]); i++)
+                ;
+            for (j = 0; j < nd && !same_key(&k->hits[k->first[j]], &k->hits[a]); j++)
+                ;
+            if (k->in_place[i * nd + j])
+                continue;                       /* the same pair at another place */
+            k->in_place[i * nd + j] = 1;
+            k->places[k->nplaces++] = (struct place){ (int)i, (int)j, k->hits[b].phys, k->hits[a].phys };
+        }
     return 0;
 }
 
@@ -427,7 +412,7 @@ struct effort {                         /* one header's attempts, and when the s
 
 /* One candidate key against the digests that have no key yet. Returns 1 when the header needs
    no further attempt, or gets none because the run was asked to end. */
-static int attempt(struct effort *e, const uint8_t *key, size_t len, const struct keyscan_hit *tweak)
+static int attempt(struct effort *e, const uint8_t *key, size_t len, const struct place *place)
 {
     struct target *t = e->t;
     struct proof *p;
@@ -462,12 +447,11 @@ static int attempt(struct effort *e, const uint8_t *key, size_t len, const struc
     if (which > 1)
         run_stem(e->r, p->stem, sizeof p->stem);
     p->attempt = t->attempts;
-    run_field(e->r, "proof", "attempt %u%s", t->attempts, tweak ? ", a pair of schedules in place" : "");
-    if (tweak) {
+    run_field(e->r, "proof", "attempt %u%s", t->attempts, place ? ", a pair of schedules in place" : "");
+    if (place) {
         p->has_places = 1;
-        p->tweak_at = tweak->phys;
-        run_field(e->r, "schedules", "tweak at 0x%llx, data at 0x%llx", (unsigned long long)tweak->phys,
-                  (unsigned long long)tweak->phys + XTS_DISTANCE);
+        run_field(e->r, "schedules", "tweak at 0x%llx, data at 0x%llx", (unsigned long long)place->tweak_at,
+                  (unsigned long long)place->data_at);
     }
     if (run_keep_key(e->r, p->stem, key, len, p->hash)) {
         run_mark(e->r, "key file", RUN_NOT, "FAILED", "the key could not be written to the destination");
@@ -510,7 +494,7 @@ static int first_round(struct run *r, struct target *t, const struct keys *k)
             continue;
         memcpy(key, data->key, len);                    /* the data key, then the tweak key */
         memcpy(key + len, tweak->key, len);
-        done = attempt(&e, key, 2 * len, k->places[i].at);
+        done = attempt(&e, key, 2 * len, &k->places[i]);
     }
     for (i = 0; i < nd && !done; i++) {
         const struct keyscan_hit *h = &k->hits[k->first[i]];
@@ -665,7 +649,7 @@ static void one_more(struct run *r, struct target *t, const struct keys *k)
 struct pair {
     char stem[32], hash[17];
     size_t bytes;
-    uint64_t tweak_at;
+    uint64_t data_at, tweak_at;
 };
 
 /* Whether a proven key of a header is this pair. */
@@ -686,34 +670,36 @@ static void memory_pairs(struct run *r, const struct keys *k, const struct targe
     uint8_t key[64], digest[32];
     char hash[17];
     char label[32];
-    size_t i, len;
+    size_t i, w, len;
     int a, b;
 
     *npairs = *further = 0;
-    for (a = 0; a < k->nhits; a++) {
-        if ((b = data_behind(k, a)) < 0)
-            continue;
-        len = key_len(&k->hits[a]);
-        memcpy(key, k->hits[b].key, len);
-        memcpy(key + len, k->hits[a].key, len);
-        sha256(key, 2 * len, digest);
-        hex_encode(digest, 8, hash);
-        for (i = 0; i < *npairs && strcmp(pairs[i].hash, hash); i++)
-            ;
-        if (i < *npairs || is_proven(targets, ntargets, hash))
-            continue;                           /* the same pair at another place, or a proven key */
-        if (*npairs == MAX_PAIRS) {
-            ++*further;
-            continue;
+    for (a = 0; a < k->nhits; a++)
+        for (w = 0; w < xts_ndistances; w++) {
+            if ((b = xts_data(k->hits, k->nhits, a, w)) < 0)
+                continue;
+            len = key_len(&k->hits[a]);
+            memcpy(key, k->hits[b].key, len);
+            memcpy(key + len, k->hits[a].key, len);
+            sha256(key, 2 * len, digest);
+            hex_encode(digest, 8, hash);
+            for (i = 0; i < *npairs && strcmp(pairs[i].hash, hash); i++)
+                ;
+            if (i < *npairs || is_proven(targets, ntargets, hash))
+                continue;                       /* the same pair at another place, or a proven key */
+            if (*npairs == MAX_PAIRS) {
+                ++*further;
+                continue;
+            }
+            snprintf(pairs[*npairs].stem, sizeof pairs[*npairs].stem, "memory-pair-%zu", *npairs + 1);
+            run_stem(r, pairs[*npairs].stem, sizeof pairs[*npairs].stem);
+            pairs[*npairs].data_at = k->hits[b].phys;
+            pairs[*npairs].tweak_at = k->hits[a].phys;
+            if (!run_keep_key(r, pairs[*npairs].stem, key, 2 * len, pairs[*npairs].hash)) {
+                pairs[*npairs].bytes = 2 * len;
+                ++*npairs;
+            }
         }
-        snprintf(pairs[*npairs].stem, sizeof pairs[*npairs].stem, "memory-pair-%zu", *npairs + 1);
-        run_stem(r, pairs[*npairs].stem, sizeof pairs[*npairs].stem);
-        pairs[*npairs].tweak_at = k->hits[a].phys;
-        if (!run_keep_key(r, pairs[*npairs].stem, key, 2 * len, pairs[*npairs].hash)) {
-            pairs[*npairs].bytes = 2 * len;
-            ++*npairs;
-        }
-    }
     explicit_bzero(key, sizeof key);
     if (!*npairs)
         return;
@@ -724,7 +710,7 @@ static void memory_pairs(struct run *r, const struct keys *k, const struct targe
         snprintf(label, sizeof label, "pair %zu", i + 1);
         run_field(r, label, "keys/%s.vk, %zu bytes, sha256 %s", pairs[i].stem, pairs[i].bytes, pairs[i].hash);
         run_field(r, "schedules", "tweak at 0x%llx, data at 0x%llx", (unsigned long long)pairs[i].tweak_at,
-                  (unsigned long long)pairs[i].tweak_at + XTS_DISTANCE);
+                  (unsigned long long)pairs[i].data_at);
     }
     if (*further)
         run_field(r, "further", "%zu pairs are not written as files, their keys are in keys/candidates.txt", *further);
@@ -1051,8 +1037,9 @@ int dump_run(const struct dump_options *o)
         fputs("\n  ],\n  \"memory_pairs\": [", json);
         for (i = 0; i < npairs; i++) {
             fprintf(json, "%s\n    {\"key_file\": \"keys/%s.vk\", \"key_bits\": %zu, \"verdict\": \"%s\", \"key_sha256_16\": \"%s\", "
-                    "\"tweak_schedule_at\": \"0x%016llx\"}", i ? "," : "", pairs[i].stem, pairs[i].bytes * 8, IN_MEMORY,
-                    pairs[i].hash, (unsigned long long)pairs[i].tweak_at);
+                    "\"data_schedule_at\": \"0x%016llx\", \"tweak_schedule_at\": \"0x%016llx\"}", i ? "," : "",
+                    pairs[i].stem, pairs[i].bytes * 8, IN_MEMORY, pairs[i].hash, (unsigned long long)pairs[i].data_at,
+                    (unsigned long long)pairs[i].tweak_at);
         }
         fprintf(json, "\n  ],\n  \"further_memory_pairs\": %zu\n}\n", further);
         if (written(json) || fsync(fd))

@@ -8,13 +8,19 @@
 # and compat-check.sh compares the image of Keep with the one that AVML takes of the same
 # machine. AVML is no part of Keep and is passed on with nothing.
 #
-# The binary is the one of release 0.21.0. It is written to FILE only when its SHA-256 equals
-# the value below, and a FILE that has that value already is not fetched again.
-# Exit status 0 when FILE is that binary, 2 for a wrong call, else 1. Needs curl and sha256sum.
+# The binary is the one of release 0.21.0 for the machine that this script runs on: the file
+# avml for x86-64 and the file avml-aarch64 for arm64. It is written to FILE only when its
+# SHA-256 equals the value below, and a FILE that has that value already is not fetched again.
+# Exit status 0 when FILE is that binary, 2 for a wrong call, else 1: also on a machine for
+# which the release has no file that is pinned here. Needs curl and sha256sum.
 set -u
-AVML_URL=https://github.com/microsoft/avml/releases/download/v0.21.0/avml
-AVML_SHA=e75597dcdcaaa8475fdc61643effb050f72aaa9cff677c7271386a9781bf4460
+AVML_RELEASE=https://github.com/microsoft/avml/releases/download/v0.21.0
 [ $# -eq 1 ] && [ -n "$1" ] || { printf 'usage: get-avml.sh FILE\n' >&2; exit 2; }
+case $(uname -m) in
+    x86_64)  AVML_URL=$AVML_RELEASE/avml;         AVML_SHA=e75597dcdcaaa8475fdc61643effb050f72aaa9cff677c7271386a9781bf4460 ;;
+    aarch64) AVML_URL=$AVML_RELEASE/avml-aarch64; AVML_SHA=d97fd8bf043c8a14ad2bfe18ef6352ac9d3277a962f252d11fa34f4d40bacbfe ;;
+    *)       printf 'get-avml.sh: no binary of AVML is pinned for %s\n' "$(uname -m)" >&2; exit 1 ;;
+esac
 F=$1
 is_pinned() { [ -f "$1" ] && [ "$(sha256sum < "$1" | cut -d' ' -f1)" = "$AVML_SHA" ]; }
 if ! is_pinned "$F"; then

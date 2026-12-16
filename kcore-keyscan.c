@@ -60,6 +60,12 @@
 
 #include "src/keyscan.h"
 
+/* The integers of an ELF core, of a LiME and of an AVML image and the checksums of a Snappy
+   stream are little-endian, and are read here as the integers of the machine. */
+#if !defined(__BYTE_ORDER__) || __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
+#error "kcore-keyscan.c reads little-endian integers as those of the machine"
+#endif
+
 #define CHUNK   (1u << 20)      /* bytes read at once */
 #define KEEP    240             /* longest schedule: bytes kept in front of the next chunk */
 #define MAXHIT  4096
@@ -305,6 +311,8 @@ static int scan(int fd, uint64_t off, uint64_t len, uint64_t phys, uint64_t virt
             return 1;
         }
         if (n <= 0) {
+            /* 4096 bytes are the smallest page of Linux. Of a larger page that cannot be read,
+               each part of this size fails by itself. */
             page = 4096 - (size_t)((phys + done) % 4096);
             if (page > want)
                 page = want;
@@ -422,7 +430,7 @@ static uint32_t masked_crc32c(const uint8_t *p, size_t n)
     uint32_t c = 0xffffffffu, lo, hi;
 
     for (; n >= 8; n -= 8, p += 8) {
-        memcpy(&lo, p, 4); memcpy(&hi, p + 4, 4);       /* little-endian, as x86-64 is */
+        memcpy(&lo, p, 4); memcpy(&hi, p + 4, 4);       /* as the machine has them, see above */
         lo ^= c;
         c = crctab[7][lo & 0xff] ^ crctab[6][(lo >> 8) & 0xff] ^ crctab[5][(lo >> 16) & 0xff] ^ crctab[4][lo >> 24]
           ^ crctab[3][hi & 0xff] ^ crctab[2][(hi >> 8) & 0xff] ^ crctab[1][(hi >> 16) & 0xff] ^ crctab[0][hi >> 24];

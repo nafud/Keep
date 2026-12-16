@@ -47,6 +47,10 @@
  *   keep-unit scan-until FILE N                 the search of the scanner in FILE, ended once it
  *                                               has read N bytes of memory, 0 for never: the
  *                                               list, and how far the search came
+ *   keep-unit pairs FILE                        the schedules of FILE that lie as a driver of
+ *                                               the kernel keeps the two keys of XTS: for each
+ *                                               pair the size of its keys and the addresses of
+ *                                               the tweak schedule and of the data schedule
  *   keep-unit cached FILE                       how many pages of FILE, a file or a block
  *                                               device, lie in the page cache
  *   keep-unit forget FILE                       flush FILE and let the pages go that the page
@@ -84,6 +88,7 @@
 #include "../src/sys.h"
 #include "../src/util.h"
 #include "../src/volume.h"
+#include "../src/xts.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -237,7 +242,7 @@ static int cached(const char *path, size_t *in, size_t *pages)
     unsigned char *vec = NULL;
     void *map = MAP_FAILED;
     struct stat st;
-    uint64_t size = 0;
+    uint64_t size = 0, page = (uint64_t)sysconf(_SC_PAGESIZE);
     size_t i;
     int fd, r = -1;
 
@@ -249,7 +254,7 @@ static int cached(const char *path, size_t *in, size_t *pages)
     size = (uint64_t)st.st_size;
     if (S_ISBLK(st.st_mode) && ioctl(fd, BLKGETSIZE64, &size))
         goto out;
-    *pages = (size_t)((size + 4095) / 4096);
+    *pages = (size_t)((size + page - 1) / page);
     if (!*pages) {
         r = 0;
         goto out;
@@ -788,6 +793,27 @@ static int cmd_scan_until(const char *path, const char *after)
     return status;
 }
 
+static int cmd_pairs(const char *path)
+{
+    const struct keyscan_hit *hits;
+    FILE *none = fopen("/dev/null", "w");
+    size_t w;
+    int failed, status, n, i, j;
+
+    if (!none)
+        return 1;
+    status = keyscan_run(path, 0, 1, none, none, &failed);
+    fclose(none);
+    hits = keyscan_hits(&n);
+    for (i = 0; i < n; i++)
+        for (w = 0; w < xts_ndistances; w++)
+            if ((j = xts_data(hits, n, i, w)) >= 0)
+                printf("AES-%d tweak 0x%llx data 0x%llx\n", hits[i].nk * 32, (unsigned long long)hits[i].phys,
+                       (unsigned long long)hits[j].phys);
+    keyscan_wipe();
+    return status;
+}
+
 static int cmd_cached(const char *path)
 {
     size_t in, pages;
@@ -958,6 +984,8 @@ int main(int argc, char **argv)
         return cmd_image(argc - 2, argv + 2);
     if (argc == 4 && !strcmp(argv[1], "scan-until"))
         return cmd_scan_until(argv[2], argv[3]);
+    if (argc == 3 && !strcmp(argv[1], "pairs"))
+        return cmd_pairs(argv[2]);
     if (argc == 3 && !strcmp(argv[1], "cached"))
         return cmd_cached(argv[2]);
     if (argc == 3 && !strcmp(argv[1], "forget"))
