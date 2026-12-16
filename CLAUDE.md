@@ -1372,6 +1372,15 @@ line `in use` and the word of one refusal, came after the last run that passed a
   line by line.
 - The three runner images had not ended their run of that commit when 2.1 went to `main`:
   the author's word was that the runs on the other systems are no condition of it.
+- Commit `7ca98e5`, which brought 2.1 to `main` and is the commit of release 2.1, has that
+  program. Its pipeline ended with success as a whole. The three runner images ended with
+  `RESULT: PASS`, with the build with the sanitizers at the same places and no part skipped:
+  25 `PASS` on `ubuntu-24.04` (kernel 7.0.0-1020-azure, `xts-aes-vaes-avx512`), 24 on
+  `ubuntu-22.04` (6.8.0-1073-azure, cryptsetup 2.4.3) and 25 on `ubuntu-24.04-arm`
+  (7.0.0-1020-azure, `xts-aes-ce`). The ten guests ended as with `bf1489d`: nine with 26
+  `PASS`, and openSUSE Leap 16.1 with 23 `PASS` and its two `SKIP`. The self-test and the
+  unit checks, with AVML, had 184 `PASS` and no other line on x86-64 and on arm64. The
+  outputs were counted and not read line by line.
 
 The tables of both kinds of volume were first seen on a guest emulated on the workstation
 (Ubuntu 24.04.5, kernel 6.8.0-147-generic, cryptsetup 2.7.0), and `compat-check.sh` passed
@@ -2114,8 +2123,7 @@ from each the disk byte for byte and prove both keys.
   job `release` after it does the same for x86-64 and publishes. A release has `keep`,
   `keep.sha256`, `keep-arm64`, `keep-arm64.sha256` and `musl-copyright.txt`, and its text
   names the commit, both SHA-256, and the compiler and the musl of both builds. Release 2.0
-  had the first two and the last. The workflow as it is for two files has not run: it runs
-  from `main` alone, with the release of 2.1. The tag is made by
+  had the first two and the last. The tag is made by
   the release at that commit. `distros.yml` is no condition of the run, because it does not
   run for every commit: who releases reads its last run.
 - The artifact of `build` is the record of what a commit builds, kept for 30 days. A release
@@ -2132,6 +2140,17 @@ from each the disk byte for byte and prove both keys.
   the same compiler and musl. The pages of that commit were published by
   `pages.yml`. They could not be fetched from where the release was checked, so the page
   that names the release was read as it is built and not as it is served.
+- Release 2.1 is the tag `v2.1` at commit `7ca98e5`, published on 2026-12-16 by the first
+  run of `release.yml` for two files, after `checks.yml` and `distros.yml` had passed for
+  that commit. Its `keep` has 335288 bytes and the SHA-256
+  `86dcdd672fb0a231dbcf386c5151cf1217de0602add7a2c4c020889d9161344a`, and its `keep-arm64`
+  378616 bytes and `dafac5df1adf880a6126285292b45d0876d1f0e2e862261236d15c6e7f124c3f`. The
+  five files were then fetched from the release: `sha256sum -c` accepted both files, `keep`
+  was byte for byte a build of that commit on another machine, it named its version and
+  refused a wrong option with status 2, and `musl-copyright.txt` was the `copyright` file
+  of `musl-dev` 1.2.4-2. The file for arm64 was fetched and its SHA-256 compared: it was
+  started on no machine outside the pipeline. The pages of that commit were published by
+  `pages.yml` and were not fetched from where the release was checked.
 - Keep is under the MIT licence, the file `LICENSE`, from 2026-11-28 on. The tag `v2.0` is
   older than that file, and the notes of release 2.0 state the terms of musl and none for
   Keep: `release.yml` does not name the licence of Keep in the notes it writes. The release
@@ -2326,8 +2345,8 @@ from each the disk byte for byte and prove both keys.
 ## Systems checked
 
 `compat-check.sh` passed on these systems, each with memory images: with `keep` 2.0 on the
-twelve x86-64 systems, and with 2.1 at the commit that the last column names (see "Where it
-has run"): `bf1489d` has the program of 2.1, and `c26feb8` has it before its last change. A row names the kernel and the cryptsetup of the latest run that passed,
+twelve x86-64 systems, and with 2.1 on all thirteen, at `7ca98e5`, the commit of release 2.1
+(see "Where it has run"). A row names the kernel and the cryptsetup of the latest run that passed,
 and the XTS driver that the kernel chose in that run. The driver follows the processor of the machine behind the
 runner, which a guest under KVM sees as its own: the guests of Debian 13, AlmaLinux 10.3,
 Rocky Linux 10.3 and openSUSE Leap 16.1 each used `xts-aes-vaes-avx2` in one run and
@@ -2341,19 +2360,19 @@ kernel and the XTS driver: the image `ubuntu-24.04` had `xts-aes-vaes-avx2` in o
 
 | System | Kernel | cryptsetup | Key option | XTS driver | `keep` |
 |---|---|---|---|---|---|
-| Debian 13 | 6.12.117+deb13-amd64 | 2.7.5 | `--volume-key-file` | `xts-aes-vaes-avx10_512` | 2.0, 2.1 at `bf1489d` |
-| Debian 12 | 6.1.0-56-amd64 | 2.6.1 | `--volume-key-file` | `xts-aes-aesni` | 2.0, 2.1 at `bf1489d` |
-| Ubuntu 26.04.1 | 7.0.0-43-generic | 2.8.4 | `--volume-key-file` | `xts-aes-vaes-avx2` | 2.0, 2.1 at `bf1489d` |
-| Ubuntu 24.04.5 | 6.8.0-147-generic | 2.7.0 | `--volume-key-file` | `xts-aes-aesni` | 2.0, 2.1 at `bf1489d` |
-| Fedora 45 | 7.2.11-300.fc45.x86_64 | 2.8.9 | `--volume-key-file` | `xts-aes-vaes-avx512` | 2.0, 2.1 at `bf1489d` |
-| AlmaLinux 10.3 | 6.12.0-264.16.1.el10_3.x86_64 | 2.8.6 | `--volume-key-file` | `xts-aes-vaes-avx10_512` | 2.0, 2.1 at `bf1489d` |
-| AlmaLinux 9.9 | 5.14.0-741.22.1.el9_9.x86_64 | 2.8.6 | `--volume-key-file` | `xts-aes-aesni` | 2.0, 2.1 at `bf1489d` |
-| Rocky Linux 10.3 | 6.12.0-264.16.1.el10_3.x86_64 | 2.8.6 | `--volume-key-file` | `xts-aes-vaes-avx10_512` | 2.0, 2.1 at `bf1489d` |
-| openSUSE Leap 16.1, Build3.49 | 6.12.0-160100.9-default | 2.8.4 | `--volume-key-file` | `xts-aes-vaes-avx10_512` | 2.0 with Build3.23, 2.1 at `bf1489d`, without the part with integrity and, with 2.1, without the user with capabilities |
-| Arch Linux, image of 2026-11-15 | 7.3.4-arch1-2 | 2.8.9 | `--volume-key-file` | `xts-aes-vaes-avx512` | 2.0, 2.1 at `bf1489d` |
-| Ubuntu 24.04.5, runner image | 7.0.0-1018-aws | 2.7.0 | `--volume-key-file` | `xts-aes-vaes-avx512` | 2.0, 2.1 at `c26feb8`, also the build with the sanitizers |
-| Ubuntu 22.04.5, runner image | 6.8.0-1073-azure | 2.4.3 | `--master-key-file` | `xts-aes-aesni` | 2.0, 2.1 at `c26feb8`, also the build with the sanitizers |
-| Ubuntu 24.04.5, runner image for arm64 | 7.0.0-1020-azure | 2.7.0 | `--volume-key-file` | `xts-aes-ce` | 2.1 at `c26feb8`, also the build with the sanitizers |
+| Debian 13 | 6.12.117+deb13-amd64 | 2.7.5 | `--volume-key-file` | `xts-aes-vaes-avx2` | 2.0, 2.1 |
+| Debian 12 | 6.1.0-56-amd64 | 2.6.1 | `--volume-key-file` | `xts-aes-aesni` | 2.0, 2.1 |
+| Ubuntu 26.04.1 | 7.0.0-43-generic | 2.8.4 | `--volume-key-file` | `xts-aes-vaes-avx512` | 2.0, 2.1 |
+| Ubuntu 24.04.5 | 6.8.0-147-generic | 2.7.0 | `--volume-key-file` | `xts-aes-aesni` | 2.0, 2.1 |
+| Fedora 45 | 7.2.11-300.fc45.x86_64 | 2.8.9 | `--volume-key-file` | `xts-aes-vaes-avx512` | 2.0, 2.1 |
+| AlmaLinux 10.3 | 6.12.0-264.16.1.el10_3.x86_64 | 2.8.6 | `--volume-key-file` | `xts-aes-vaes-avx10_512` | 2.0, 2.1 |
+| AlmaLinux 9.9 | 5.14.0-741.22.1.el9_9.x86_64 | 2.8.6 | `--volume-key-file` | `xts-aes-aesni` | 2.0, 2.1 |
+| Rocky Linux 10.3 | 6.12.0-264.16.1.el10_3.x86_64 | 2.8.6 | `--volume-key-file` | `xts-aes-vaes-avx10_512` | 2.0, 2.1 |
+| openSUSE Leap 16.1, Build3.49 | 6.12.0-160100.9-default | 2.8.4 | `--volume-key-file` | `xts-aes-vaes-avx10_512` | 2.0 with Build3.23, 2.1, without the part with integrity and, with 2.1, without the user with capabilities |
+| Arch Linux, image of 2026-11-15 | 7.3.4-arch1-2 | 2.8.9 | `--volume-key-file` | `xts-aes-vaes-avx512` | 2.0, 2.1 |
+| Ubuntu 24.04.5, runner image | 7.0.0-1020-azure | 2.7.0 | `--volume-key-file` | `xts-aes-vaes-avx512` | 2.0, 2.1, also the build with the sanitizers |
+| Ubuntu 22.04.5, runner image | 6.8.0-1073-azure | 2.4.3 | `--master-key-file` | `xts-aes-aesni` | 2.0, 2.1, also the build with the sanitizers |
+| Ubuntu 24.04.5, runner image for arm64 | 7.0.0-1020-azure | 2.7.0 | `--volume-key-file` | `xts-aes-ce` | 2.1, also the build with the sanitizers |
 
 The key option is the one that the check gives `cryptsetup open --test-passphrase`, which
 holds the proof of `keep` against cryptsetup. `keep` itself uses no cryptsetup.
