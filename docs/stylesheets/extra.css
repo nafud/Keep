@@ -1061,7 +1061,7 @@ tt {
   margin: 1.6rem auto 0;
 }
 
-@media screen and (max-width: 760px) {
+@media screen and (max-width: 520px) {
   .md-typeset .home-get {
     grid-auto-flow: row;
   }

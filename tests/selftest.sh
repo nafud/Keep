@@ -428,8 +428,8 @@ if [ -f docs/installation.md ]; then
         [ -n "$v" ] || { echo "no KEEP_VERSION in src/triage.h"; return 1; }
         grep -q "^keep $v (" docs/installation.md || { echo "docs/installation.md does not show keep $v"; return 1; }
         grep -q "^keep_version = \"$v\"\$" zensical.toml || { echo "zensical.toml does not name keep $v as extra.keep_version"; return 1; }
-        grep -qF "[download keep $v for x86-64](https://github.com/nafud/Keep/releases/download/v$v/keep)" docs/index.md || { echo "docs/index.md does not offer keep $v of the release v$v for x86-64"; return 1; }
-        grep -qF "[download keep $v for arm64](https://github.com/nafud/Keep/releases/download/v$v/keep-arm64)" docs/index.md || { echo "docs/index.md does not offer keep $v of the release v$v for arm64"; return 1; }
+        grep -qF "[keep $v for x86-64](https://github.com/nafud/Keep/releases/download/v$v/keep)" docs/index.md || { echo "docs/index.md does not offer keep $v of the release v$v for x86-64"; return 1; }
+        grep -qF "[keep $v for arm64](https://github.com/nafud/Keep/releases/download/v$v/keep-arm64)" docs/index.md || { echo "docs/index.md does not offer keep $v of the release v$v for arm64"; return 1; }
         n=$(grep -ohE '[0-9]\.[0-9]-(pre|rc)[0-9]+' docs/*.md | grep -vcx "$v")
         [ "$n" -eq 0 ] || { echo "$n places of docs/*.md name another version than $v"; return 1; }
     }

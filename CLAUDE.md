@@ -2245,7 +2245,7 @@ from each the disk byte for byte and prove both keys.
     blackletter typeface whose three glyphs are embedded in that script, one sentence on
     what Keep is, two buttons that fetch the program from the release of the version,
     `keep` for x86-64 and `keep-arm64` for arm64, and the name of the author. The buttons
-    are of one width and stand beside each other, and below each other on a screen of 760
+    are of one width and stand beside each other, and below each other on a screen of 520
     pixels or less. Up to 2026-12-16 the page had one button, for x86-64. How to check a
     file stands on the installation page.
   - `installation.md`: the released file and how to check it, with the file for arm64
