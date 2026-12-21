@@ -4,4 +4,4 @@
 # requirements.txt is this file with every package it brings along, each pinned by its
 # version and its SHA-256:
 #   pip-compile --generate-hashes --output-file=requirements.txt requirements.in
-zensical==0.1.4
+zensical==0.1.7
